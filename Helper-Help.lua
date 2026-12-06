@@ -1,7 +1,7 @@
-script_name("Helper Help v1.0a")
+script_name("Helper Help v1.2")
 script_author("[TLG] allecsei") 
 script_description("Inspirat dupa Tupi & Madalin") 
-script_version("v1.0a")
+script_version("v1.2")
 
 local WANT_FONT = true  -- fa-solid-900.ttf in resource\fonts (false daca scriptul nu foloseste Font Awesome)
 local WANT_FA6  = true  -- fAwesome6.lua in lib (false daca scriptul nu il foloseste)
@@ -36,6 +36,7 @@ local u8 = encoding.UTF8
 -- =====================================================================
 local HH_FONT_SIZE   = 15.0                       
 local HH_ICON_FILE   = "fa-solid-900.ttf"          
+local HH_UI  -- definit mai jos (sectiunea HH UI v2)
 local HH_FA = { ok = false }                     
 
 local HH_ICONS = {
@@ -238,7 +239,7 @@ local isHelperDuty = false
 local isFontScaleSet = false
 
 local footerText = "{FFFFFF}Created by {00ffff}[TLG]{aa3333}allecsei" 
-local headerText = "Helper Menu v1.0a - [TLG] allecsei" 
+local headerText = "Helper Menu v1.2  |  [TLG] allecsei" 
 
 -- [ TAB NAMES ] --
 local tabs = {
@@ -612,7 +613,8 @@ local iniData = inicfg.load({
         hduty_y = 2.5,
         lang = 0, -- 0 = Romana, 1 = Engleza  
         greet_ro = "Salut!",
-        greet_en = "Hi!"
+        greet_en = "Hi!",
+        modern_ui = true
     },
     points = {
         score = 0.0,
@@ -622,6 +624,8 @@ local iniData = inicfg.load({
         locked = true,
         overlay_enabled = true,
         chat_message = true,
+        scale = 1.0,
+        title_scale = 1.6,
     }
 }, directIni)
 
@@ -659,9 +663,15 @@ local helperPointsIni = { main = iniData.points }
 
 local helperPointsScoreBuf = imgui.new.float(helperPointsIni.main.score)
 local helperPointsGoalBuf = imgui.new.float(helperPointsIni.main.goal)
-local helperPointsLockedBuf = imgui.new.bool(helperPointsIni.main.locked)
+local helperPointsLockedBuf = imgui.new.bool(not helperPointsIni.main.locked) -- bifat = overlay-ul se muta cu mouse-ul
 local helperPointsOverlayBuf = imgui.new.bool(helperPointsIni.main.overlay_enabled ~= false)
 local helperPointsChatMsgBuf = imgui.new.bool(helperPointsIni.main.chat_message ~= false)
+if type(helperPointsIni.main.scale) ~= 'number' or helperPointsIni.main.scale <= 0 then helperPointsIni.main.scale = 1.0 end
+local helperPointsScaleBuf = imgui.new.float(helperPointsIni.main.scale)
+if type(helperPointsIni.main.title_scale) ~= 'number' or helperPointsIni.main.title_scale <= 0 then helperPointsIni.main.title_scale = 1.6 end
+local helperPointsTitleScaleBuf = imgui.new.float(helperPointsIni.main.title_scale)
+local helperPointsTitleScaleDirty = false
+local helperPointsScaleDirty = false
 
 local function helperPointsSave()
     inicfg.save(iniData, directIni)
@@ -772,7 +782,7 @@ local combo_key2 = imgui.new.int(getKeyComboIndexById(iniData.settings.key2))
 
 -- [ BUTTON STYLE HELPERS ] --
 local function buttonBlack(label, size)
-    imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(0, 0, 0, 1))
+    imgui.PushStyleColor(imgui.Col.Text, imgui.GetStyle().Colors[imgui.Col.Text])
     local result = imgui.Button(label, size)
     imgui.PopStyleColor()
     return result
@@ -5149,463 +5159,514 @@ local function renderVehicleDetailsPanel(vehName)
     end
 end
 
--- [ RENDER SELECTIE TEME (TAB 8) ] --
-local function renderThemeSettings()
-    if iniData.settings.lang == 0 then
-        imgui.TextColored(imgui.ImVec4(0.5, 0.7, 1.0, 1.0), imgui.pre("cog") .. "Configurare generala:")
-    else
-        imgui.TextColored(imgui.ImVec4(0.5, 0.7, 1.0, 1.0), imgui.pre("cog") .. "General configuration:")
-    end
-    imgui.Separator()
+-- =====================================================================
+-- [ SETARI v2 ] tab de setari reorganizat pe sectiuni, cu carduri
+-- =====================================================================
+local HH_SET = {
+    tab = 1,
+    legacyThemes = {
+        { "Cyber Purple",   {0.55, 0.45, 0.95}, {0.06, 0.04, 0.10} },
+        { "Golden Amber",   {1.00, 0.75, 0.35}, {0.10, 0.08, 0.04} },
+        { "Glacial Blue",   {0.50, 0.85, 1.00}, {0.04, 0.07, 0.10} },
+        { "Ruby Velvet",    {1.00, 0.30, 0.40}, {0.12, 0.04, 0.06} },
+        { "Forest Emerald", {0.35, 0.80, 0.55}, {0.04, 0.08, 0.06} },
+        { "Toxic Lime",     {0.80, 1.00, 0.20}, {0.05, 0.06, 0.02} },
+        { "Mystic Orchid",  {1.00, 0.50, 0.95}, {0.08, 0.04, 0.08} },
+        { "Deep Sea Teal",  {0.30, 0.80, 0.80}, {0.02, 0.06, 0.06} },
+        { "Iron Grey",      {0.60, 0.60, 0.60}, {0.08, 0.08, 0.08} },
+        { "Magma",          {1.00, 0.50, 0.25}, {0.10, 0.04, 0.04} },
+        { "Cyberpunk Pink", {1.00, 0.35, 0.90}, {0.06, 0.04, 0.10} },
+        { "Neon Acid",      {0.60, 1.00, 0.40}, {0.04, 0.06, 0.04} },
+        { "Royal Gold",     {1.00, 0.75, 0.30}, {0.06, 0.05, 0.03} },
+        { "Void Space",     {0.50, 0.60, 1.00}, {0.02, 0.02, 0.06} },
+        { "Blood Moon",     {1.00, 0.35, 0.35}, {0.06, 0.02, 0.02} },
+    },
+    styles = {
+        { "Rounded (Modern)", "Rounded (Modern)" },
+        { "Classic (Patrat)", "Classic (Square)" },
+        { "Compact (Mic)",    "Compact (Small)" },
+        { "Sci-Fi Ultra",     "Sci-Fi Ultra" },
+        { "Sharp Gaming",     "Sharp Gaming" },
+        { "Console Retro",    "Console Retro" },
+        { "Mobile Flat",      "Mobile Flat" },
+        { "Bubbles Style",    "Bubbles Style" },
+    },
+}
+
+function HH_SET.ro() return iniData.settings.lang == 0 end
+function HH_SET.L(ro, en) return HH_SET.ro() and ro or en end
+
+-- titlu de card: iconita colorata + titlu + descriere
+function HH_SET.cardTitle(icon, title, desc)
+    local a = HH_UI and HH_UI.getAccent() or imgui.ImVec4(0.3, 0.8, 1, 1)
+    imgui.SetWindowFontScale(1.12)
+    imgui_real.TextColored(imgui.ImVec4(a.x, a.y, a.z, 1), imgui.pre(icon) .. title)
+    imgui.SetWindowFontScale(1.0)
+    if desc then imgui.TextDisabled(desc) end
     imgui.Spacing()
-    
-    imgui.PushItemWidth(150)
-    if iniData.settings.lang == 0 then
-        imgui.InputText("Comanda chat (fara /)", cmd_buffer, 64)
+end
+
+-- card (child cu margine); inaltimea creste automat dupa continut
+function HH_SET.beginCard(id, w)
+    imgui.BeginChild(id, imgui.ImVec2(w or 0, 40), true)
+    imgui.Spacing()
+end
+function HH_SET.endCard()
+    imgui.Spacing()
+    imgui.EndChild()
+end
+
+-- latimea unei coloane cand punem doua carduri unul langa altul
+function HH_SET.halfW()
+    local avail = imgui.GetContentRegionAvail().x
+    return math.floor((avail - imgui.GetStyle().ItemSpacing.x) / 2)
+end
+
+-- eticheta in stanga, controlul in dreapta (aliniate)
+function HH_SET.row(label, labelW)
+    imgui.AlignTextToFramePadding()
+    imgui.Text(label)
+    imgui.SameLine(labelW or 170)
+    imgui.PushItemWidth(-1)
+end
+function HH_SET.endRow() imgui.PopItemWidth() end
+
+-- buton "pastila" (activ = culoarea de accent)
+function HH_SET.pill(label, active, size)
+    local a = HH_UI and HH_UI.getAccent() or imgui.ImVec4(0.3, 0.8, 1, 1)
+    if active then
+        imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(a.x * 0.75, a.y * 0.75, a.z * 0.75, 1.0))
+        imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(a.x * 0.85, a.y * 0.85, a.z * 0.85, 1.0))
+        imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(a.x, a.y, a.z, 1.0))
+        imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1, 1, 1, 1))
     else
-        imgui.InputText("Chat command (without /)", cmd_buffer, 64)
+        imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(a.x, a.y, a.z, 0.10))
+        imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(a.x, a.y, a.z, 0.28))
+        imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(a.x, a.y, a.z, 0.45))
+        imgui.PushStyleColor(imgui.Col.Text, imgui.GetStyle().Colors[imgui.Col.Text])
     end
-    imgui.PopItemWidth()
-    
-    -- Tasta principala: click pe buton, apoi apesi ORICE tasta (ESC = anulare, BACKSPACE = fara tasta)
-    local isRO = iniData.settings.lang == 0
-    local keyBtnLabel = HH_FA.binding and (isRO and "Apasa o tasta..." or "Press a key...")
-                        or getKeyNameById(iniData.settings.key2)
-    if imgui.Button(keyBtnLabel .. "##bind_key1", imgui.ImVec2(150, 22)) then
-        HH_FA.binding = true
-        HH_FA.bindTime = os.clock()
+    local r = imgui.Button(label, size)
+    imgui.PopStyleColor(4)
+    return r
+end
+
+-- bara de progres desenata manual
+function HH_SET.progress(ratio, h, text)
+    local V2 = imgui.ImVec2
+    local a = HH_UI and HH_UI.getAccent() or imgui.ImVec4(0.3, 0.8, 1, 1)
+    local p = imgui.GetCursorScreenPos()
+    local w = math.max(imgui.GetContentRegionAvail().x, 10)
+    local dl = imgui.GetWindowDrawList()
+    local function U(r, g, b, al) return imgui.GetColorU32Vec4(imgui.ImVec4(r, g, b, al)) end
+    dl:AddRectFilled(p, V2(p.x + w, p.y + h), U(0, 0, 0, 0.35), h * 0.5)
+    if ratio > 0 then
+        dl:AddRectFilled(p, V2(p.x + math.max(w * math.min(ratio, 1), h), p.y + h), U(a.x, a.y, a.z, 0.90), h * 0.5)
     end
-    imgui.SameLine()
-    imgui.Text(isRO and "Tasta 1 (Principala)" or "Key 1 (Main)")
-    if HH_FA.binding then
-        imgui.TextDisabled(isRO and "Apasa tasta dorita. ESC = anulare, BACKSPACE = fara tasta."
-                               or "Press the desired key. ESC = cancel, BACKSPACE = no key.")
-        if os.clock() - (HH_FA.bindTime or 0) > 0.15 then
-            for vk = 8, 254 do
-                if isKeyJustPressed(vk) then
-                    if vk ~= 27 then
-                        iniData.settings.key2 = (vk == 8) and 0 or vk
-                        inicfg.save(iniData, directIni)
+    if text then
+        local ts = imgui.CalcTextSize(text)
+        dl:AddText(V2(p.x + (w - ts.x) * 0.5, p.y + (h - ts.y) * 0.5), U(1, 1, 1, 1), text)
+    end
+    imgui.Dummy(V2(w, h))
+end
+
+-- ---------------------------------------------------------------------
+-- 1. GENERAL: comanda, tasta, limba, salut
+-- ---------------------------------------------------------------------
+function HH_SET.general()
+    local L = HH_SET.L
+    -- card: comanda si tasta
+    HH_SET.beginCard("set_cmd", 0)
+        HH_SET.cardTitle("terminal", L("Comanda si tasta", "Command & hotkey"),
+            L("Cum deschizi meniul.", "How you open the menu."))
+        HH_SET.row(L("Comanda chat (fara /)", "Chat command (no /)"), 165)
+        imgui.InputText("##set_cmd_input", cmd_buffer, 64)
+        HH_SET.endRow()
+
+        local keyBtnLabel = HH_FA.binding and L("Apasa o tasta...", "Press a key...")
+                            or getKeyNameById(iniData.settings.key2)
+        HH_SET.row(L("Tasta meniu", "Menu hotkey"), 165)
+        if HH_SET.pill(imgui.pre("key") .. keyBtnLabel .. "##bind_key1", HH_FA.binding, imgui.ImVec2(-1, 0)) then
+            HH_FA.binding = true
+            HH_FA.bindTime = os.clock()
+        end
+        HH_SET.endRow()
+        if HH_FA.binding then
+            imgui.TextDisabled(L("ESC = anulare, BACKSPACE = fara tasta.", "ESC = cancel, BACKSPACE = no key."))
+            if os.clock() - (HH_FA.bindTime or 0) > 0.15 then
+                for vk = 8, 254 do
+                    if isKeyJustPressed(vk) then
+                        if vk ~= 27 then
+                            iniData.settings.key2 = (vk == 8) and 0 or vk
+                            inicfg.save(iniData, directIni)
+                        end
+                        HH_FA.binding = false
+                        HH_FA.bindTime = os.clock()
+                        break
                     end
-                    HH_FA.binding = false
-                    HH_FA.bindTime = os.clock()
-                    break
                 end
             end
         end
-    end
+    HH_SET.endCard()
 
-    -- ----- CODUL PENTRU SELECTARE LIMBa -----
-    imgui.Spacing()
-    imgui.PushItemWidth(150)
-    local langCArray = ffi.new("const char*[?]", #langItems)
-    for i = 1, #langItems do
-        langCArray[i - 1] = ffi.cast("const char*", langItems[i])
-    end
-    
-    if imgui.Combo("Limba / Language", combo_lang, langCArray, #langItems) then
-        iniData.settings.lang = combo_lang[0]
-        inicfg.save(iniData, directIni)
-
-        if iniData.settings.lang == 0 then
-            sampAddChatMessage("{f54242}[HelperHelp]{ffffff} Limba a fost schimbata in: {f54242}Romana{ffffff}.", -1)
-        else
-            sampAddChatMessage("{f54242}[HelperHelp]{ffffff} Language has been changed to: {f54242}English{ffffff}.", -1)
+    -- card: limba
+    HH_SET.beginCard("set_lang", 0)
+        HH_SET.cardTitle("language", L("Limba", "Language"),
+            L("Limba meniului si a mesajelor.", "Menu and message language."))
+        for i, name in ipairs(langItems) do
+            if i > 1 then imgui.SameLine() end
+            if HH_SET.pill(name .. "##set_lang_" .. i, iniData.settings.lang == i - 1, imgui.ImVec2(110, 30)) then
+                iniData.settings.lang = i - 1
+                combo_lang[0] = i - 1
+                inicfg.save(iniData, directIni)
+                sampAddChatMessage(i == 1 and "{f54242}[HelperHelp]{ffffff} Limba a fost schimbata in: {f54242}Romana{ffffff}."
+                                          or "{f54242}[HelperHelp]{ffffff} Language has been changed to: {f54242}English{ffffff}.", -1)
+            end
         end
-    end
-    imgui.PopItemWidth()
+    HH_SET.endCard()
 
-    -- ----- SALUT PERSONALIZAT (inceputul raspunsurilor) -----
-    imgui.Spacing()
-    do
-        local isROg = iniData.settings.lang == 0
-        imgui.Text(isROg and "Inceputul raspunsurilor (salut):" or "Start of replies (greeting):")
-        imgui.PushItemWidth(150)
-        if imgui.InputText((isROg and "Salut Romana" or "Romanian greeting") .. "##greet_ro", greet_ro_buffer, 64) then
+    -- card: salut
+    HH_SET.beginCard("set_greet", 0)
+        HH_SET.cardTitle("comment", L("Salut la inceputul raspunsurilor", "Greeting at the start of replies"),
+            L("Textul pus automat inaintea raspunsurilor (/an).", "Text added automatically before replies (/an)."))
+        HH_SET.row(L("Salut Romana", "Romanian greeting"), 165)
+        if imgui.InputText("##greet_ro", greet_ro_buffer, 64) then
             iniData.settings.greet_ro = ffi.string(greet_ro_buffer):gsub("%%", "")
         end
-        if imgui.InputText((isROg and "Salut Engleza" or "English greeting") .. "##greet_en", greet_en_buffer, 64) then
+        HH_SET.endRow()
+        HH_SET.row(L("Salut Engleza", "English greeting"), 165)
+        if imgui.InputText("##greet_en", greet_en_buffer, 64) then
             iniData.settings.greet_en = ffi.string(greet_en_buffer):gsub("%%", "")
         end
-        imgui.PopItemWidth()
-        if imgui.Button((isROg and "Reseteaza salut" or "Reset greeting") .. "##greet_reset", imgui.ImVec2(150, 22)) then
+        HH_SET.endRow()
+        imgui.TextDisabled(L("Exemplu: ", "Example: ") .. HH_FA.greet(HH_SET.ro(), true) .. L(" Poti aplica pe rpg.b-zone.ro ...", " You can apply on rpg.b-zone.ro ..."))
+        if imgui.Button(imgui.pre("undo") .. L("Reseteaza salutul", "Reset greeting") .. "##greet_reset", imgui.ImVec2(180, 0)) then
             iniData.settings.greet_ro = "Salut!"
             iniData.settings.greet_en = "Hi!"
             ffi.copy(greet_ro_buffer, "Salut!")
             ffi.copy(greet_en_buffer, "Hi!")
             inicfg.save(iniData, directIni)
         end
-        imgui.TextDisabled(isROg and "Se salveaza in HelperHelp.ini cand apesi Salveaza schimbarile."
-                                  or "Saved to HelperHelp.ini when you press Save changes.")
-    end
+    HH_SET.endCard()
 
-    imgui.Spacing()    
-    if imgui.Button(imgui.pre("save") .. (iniData.settings.lang == 0 and "Salveaza schimbarile" or "Save changes"), imgui.ImVec2(200, 26)) then
+    -- buton mare de salvare
+    if HH_SET.pill(imgui.pre("save") .. L("Salveaza schimbarile", "Save changes") .. "##set_save", true, imgui.ImVec2(-1, 34)) then
         iniData.settings.greet_ro = ffi.string(greet_ro_buffer):gsub("%%", "")
         iniData.settings.greet_en = ffi.string(greet_en_buffer):gsub("%%", "")
         inicfg.save(iniData, directIni)
         local targetCmd = ffi.string(cmd_buffer):gsub("%s+", "")
-        
         if targetCmd ~= "" then
             registerNewCommand(targetCmd)
             local name2 = getKeyNameById(iniData.settings.key2)
-            -- Definim limba pentru mesaj
-            local langName = (iniData.settings.lang == 0) and "Romana" or "English"
-            
-            if iniData.settings.lang == 0 then
+            local langName = HH_SET.ro() and "Romana" or "English"
+            if HH_SET.ro() then
                 sampAddChatMessage(string.format("{f54242}[HelperHelp]{ffffff} Setarile au fost aplicate! (Limba: {f54242}%s{ffffff}) Comanda: {f54242}/%s{ffffff} | Taste: {f54242}[%s]{ffffff}.", langName, targetCmd, name2), -1)
             else
                 sampAddChatMessage(string.format("{f54242}[HelperHelp]{ffffff} Settings have been applied! (Language: {f54242}%s{ffffff}) Command: {f54242}/%s{ffffff} | Keys: {f54242}[%s]{ffffff}.", langName, targetCmd, name2), -1)
             end
         else
-            if iniData.settings.lang == 0 then
-                sampAddChatMessage("{f54242}[HelperHelp]{ffffff} Comanda nu poate fi goala!", -1)
-            else
-                sampAddChatMessage("{f54242}[HelperHelp]{ffffff} Command cannot be empty!", -1)
+            sampAddChatMessage(HH_SET.ro() and "{f54242}[HelperHelp]{ffffff} Comanda nu poate fi goala!"
+                                          or "{f54242}[HelperHelp]{ffffff} Command cannot be empty!", -1)
+        end
+    end
+end
+
+-- ---------------------------------------------------------------------
+-- 2. HELPER POINTS
+-- ---------------------------------------------------------------------
+function HH_SET.points()
+    local L = HH_SET.L
+    local m = helperPointsIni.main
+
+    HH_SET.beginCard("set_hp_progress", 0)
+        HH_SET.cardTitle("star", L("Progres Helper Points", "Helper Points progress"),
+            L("Punctele se salveaza automat si raman si dupa reload (CTRL + R).", "Points are saved automatically and survive reloads (CTRL + R)."))
+        local ratio = m.goal > 0 and (m.score / m.goal) or 0
+        HH_SET.progress(ratio, 22, ("%s / %s  (%.0f%%)"):format(helperPointsFormat(m.score), helperPointsFormat(m.goal), math.min(ratio, 9.99) * 100))
+        imgui.Spacing()
+        local half = HH_SET.halfW()
+        imgui.BeginGroup()
+            imgui.Text(L("Puncte curente", "Current points"))
+            imgui.PushItemWidth(half - 10)
+            if imgui.InputFloat('##helperpoints_score', helperPointsScoreBuf, 0.5, 1.0, '%.6g') then
+                if helperPointsScoreBuf[0] < 0 then helperPointsScoreBuf[0] = 0 end
+                m.score = helperPointsScoreBuf[0]
+                helperPointsSave()
+            end
+            imgui.PopItemWidth()
+        imgui.EndGroup()
+        imgui.SameLine()
+        imgui.BeginGroup()
+            imgui.Text(L("Tinta", "Goal"))
+            imgui.PushItemWidth(-1)
+            if imgui.InputFloat('##helperpoints_goal', helperPointsGoalBuf, 0.5, 1.0, '%.6g') then
+                if helperPointsGoalBuf[0] < 0 then helperPointsGoalBuf[0] = 0 end
+                m.goal = helperPointsGoalBuf[0]
+                helperPointsSave()
+            end
+            imgui.PopItemWidth()
+        imgui.EndGroup()
+        imgui.Spacing()
+        imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(0.75, 0.15, 0.15, 0.45))
+        imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(0.88, 0.20, 0.20, 0.85))
+        imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(1.00, 0.25, 0.25, 1.00))
+        if imgui.Button(imgui.pre('undo') .. L('Reseteaza punctele', 'Reset points') .. '##helperpoints_reset', imgui.ImVec2(180, 0)) then
+            m.score = 0
+            helperPointsScoreBuf[0] = 0
+            helperPointsSave()
+        end
+        imgui.PopStyleColor(3)
+    HH_SET.endCard()
+
+    HH_SET.beginCard("set_hp_overlay", 0)
+        HH_SET.cardTitle("layer", L("Overlay", "Overlay"), L("Caseta de pe ecran.", "The on-screen box."))
+        local colW = math.floor(imgui.GetContentRegionAvail().x / 3)
+        local x0 = imgui.GetCursorPosX()
+        if imgui.Checkbox(L('Activeaza overlay-ul', 'Enable overlay') .. '##helperpoints_enabled', helperPointsOverlayBuf) then
+            m.overlay_enabled = helperPointsOverlayBuf[0]
+            helperPointsSave()
+        end
+        imgui.SameLine(x0 + colW)
+        if imgui.Checkbox(L('Muta overlay-ul cu mouse-ul', 'Move overlay with mouse') .. '##helperpoints_lock', helperPointsLockedBuf) then
+            m.locked = not helperPointsLockedBuf[0]
+            helperPointsSave()
+        end
+        imgui.SameLine(x0 + colW * 2)
+        if imgui.Checkbox(L('Mesaj in chat (+puncte)', 'Chat message (+points)') .. '##helperpoints_chatmsg', helperPointsChatMsgBuf) then
+            m.chat_message = helperPointsChatMsgBuf[0]
+            helperPointsSave()
+        end
+        if helperPointsLockedBuf[0] then
+            imgui.TextDisabled(L('Trage overlay-ul cu click stanga, apoi debifeaza "Muta overlay-ul".', 'Drag it with left click, then untick "Move overlay".'))
+        end
+    HH_SET.endCard()
+
+    HH_SET.beginCard("set_hp_size", 0)
+        HH_SET.cardTitle("sliders", L("Marime", "Size"), L("Marimea casetei si a titlului.", "Box and title size."))
+        HH_SET.row(L("Overlay", "Overlay"), 90)
+        if imgui.SliderFloat('##helperpoints_scale', helperPointsScaleBuf, 0.5, 3.0, '%.2f x') then
+            m.scale = helperPointsScaleBuf[0]
+            helperPointsScaleDirty = true
+        end
+        HH_SET.endRow()
+        if helperPointsScaleDirty and imgui.IsMouseReleased(0) then
+            helperPointsScaleDirty = false
+            helperPointsSave()
+        end
+        HH_SET.row(L("Titlu", "Title"), 90)
+        if imgui.SliderFloat('##helperpoints_title_scale', helperPointsTitleScaleBuf, 0.5, 4.0, '%.2f x') then
+            m.title_scale = helperPointsTitleScaleBuf[0]
+            helperPointsTitleScaleDirty = true
+        end
+        HH_SET.endRow()
+        if helperPointsTitleScaleDirty and imgui.IsMouseReleased(0) then
+            helperPointsTitleScaleDirty = false
+            helperPointsSave()
+        end
+    HH_SET.endCard()
+end
+
+-- ---------------------------------------------------------------------
+-- 3. HELPER DUTY
+-- ---------------------------------------------------------------------
+function HH_SET.duty()
+    local L = HH_SET.L
+    HH_SET.beginCard("set_duty", 0)
+        HH_SET.cardTitle("pin", L("Text Helper Duty (ON)", "Helper Duty (ON) text"),
+            L("Pozitia textului afisat cand esti la datorie. Starea ramane si dupa reload (CTRL + R).",
+              "Position of the on-duty text. The state survives reloads (CTRL + R)."))
+        local on = HH_UI and HH_UI.isDuty() or false
+        imgui.Text(L("Stare curenta: ", "Current state: "))
+        imgui.SameLine()
+        imgui_real.TextColored(on and imgui.ImVec4(0.3, 1, 0.45, 1) or imgui.ImVec4(1, 0.4, 0.4, 1), on and "ON" or "OFF")
+        imgui.Spacing()
+        if HH_SET.ro() then
+            HH_SET.row("Orizontala (X)", 130)
+            if imgui.SliderFloat("##hduty_x", slider_hduty_x, 0.0, 2000.0, "%.1f") then
+                iniData.settings.hduty_x = slider_hduty_x[0]; inicfg.save(iniData, directIni)
+            end
+            HH_SET.endRow()
+            HH_SET.row("Verticala (Y)", 130)
+        else
+            HH_SET.row("Horizontal (X)", 130)
+            if imgui.SliderFloat("##hduty_x", slider_hduty_x, 0.0, 2000.0, "%.1f") then
+                iniData.settings.hduty_x = slider_hduty_x[0]; inicfg.save(iniData, directIni)
+            end
+            HH_SET.endRow()
+            HH_SET.row("Vertical (Y)", 130)
+        end
+        if imgui.SliderFloat("##hduty_y", slider_hduty_y, 0.0, 1200.0, "%.1f") then
+            iniData.settings.hduty_y = slider_hduty_y[0]; inicfg.save(iniData, directIni)
+        end
+        HH_SET.endRow()
+        imgui.Spacing()
+        if imgui.Button(imgui.pre("undo") .. L("Reseteaza pozitiile", "Reset positions") .. "##hduty_reset", imgui.ImVec2(200, 0)) then
+            slider_hduty_x[0], slider_hduty_y[0] = 1650.0, 2.5
+            iniData.settings.hduty_x, iniData.settings.hduty_y = 1650.0, 2.5
+            inicfg.save(iniData, directIni)
+            sampAddChatMessage(L("{f54242}[HelperHelp]{ffffff} Pozitiile Helper Duty au fost resetate la valorile implicite",
+                                 "{f54242}[HelperHelp]{ffffff} Helper Duty positions have been reset to default values"), -1)
+        end
+    HH_SET.endCard()
+end
+
+-- ---------------------------------------------------------------------
+-- 4. TEME: grila de carduri cu previzualizare culoare
+-- ---------------------------------------------------------------------
+function HH_SET.themeTile(i, name, accent, bg, w)
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local active = iniData.settings.theme == i
+    local p = imgui.GetCursorScreenPos()
+    local h = 34
+    local pressed = imgui.InvisibleButton("##theme_tile_" .. i, V2(w, h))
+    local hovered = imgui.IsItemHovered(0)
+    local dl = imgui.GetWindowDrawList()
+    local function U(r, g, b, a) return imgui.GetColorU32Vec4(V4(r, g, b, a)) end
+    local rnd = math.max(imgui.GetStyle().FrameRounding, 4)
+    dl:AddRectFilled(p, V2(p.x + w, p.y + h), U(bg[1], bg[2], bg[3], 1.0), rnd)
+    dl:AddRect(p, V2(p.x + w, p.y + h), U(accent[1], accent[2], accent[3], active and 1.0 or (hovered and 0.7 or 0.30)), rnd, 15, active and 2.0 or 1.0)
+    -- bulina de culoare
+    dl:AddCircleFilled(V2(p.x + 17, p.y + h * 0.5), 7, U(accent[1], accent[2], accent[3], 1.0), 16)
+    local fs = imgui.GetFontSize()
+    dl:AddText(V2(p.x + 32, p.y + (h - fs) * 0.5), U(0.95, 0.95, 0.95, 1.0), name)
+    if active then
+        local ck = imgui.ico("check")
+        if ck ~= "" then dl:AddText(V2(p.x + w - fs - 8, p.y + (h - fs) * 0.5), U(accent[1], accent[2], accent[3], 1.0), ck) end
+    end
+    if pressed then
+        iniData.settings.theme = i
+        inicfg.save(iniData, directIni)
+    end
+end
+
+function HH_SET.themes()
+    local L = HH_SET.L
+    HH_SET.beginCard("set_themes", 0)
+        HH_SET.cardTitle("palette", L("Tema vizuala", "Visual theme"),
+            L("Click pe o tema ca s-o aplici. Se salveaza automat.", "Click a theme to apply it. Saved automatically."))
+        local cols = 3
+        local sp = imgui.GetStyle().ItemSpacing.x
+        local w = math.floor((imgui.GetContentRegionAvail().x - sp * (cols - 1)) / cols)
+        local n = 0
+        local function tile(i, name, acc, bg)
+            if n % cols ~= 0 then imgui.SameLine() end
+            HH_SET.themeTile(i, name, acc, bg, w)
+            n = n + 1
+        end
+        imgui.TextDisabled(L("Clasice", "Classic"))
+        for i, t in ipairs(HH_SET.legacyThemes) do tile(i, t[1], t[2], t[3]) end
+        imgui.Spacing()
+        imgui.TextDisabled(L("Palete noi", "New palettes"))
+        n = 0
+        for j, t in ipairs(HHThemeLib.list) do
+            local acc, bg = HHThemeLib.rgb(t.accent), HHThemeLib.rgb(t.bg)
+            tile(#HH_SET.legacyThemes + j, t.name, acc, bg)
+        end
+    HH_SET.endCard()
+end
+
+-- ---------------------------------------------------------------------
+-- 5. INTERFATA: stil, transparenta, margini, scalare
+-- ---------------------------------------------------------------------
+function HH_SET.ui()
+    local L = HH_SET.L
+
+    HH_SET.beginCard("set_style", 0)
+        HH_SET.cardTitle("cubes", L("Stil structura", "Layout style"),
+            L("Forma colturilor si spatierea elementelor.", "Corner shape and element spacing."))
+        local cols = 4
+        local sp = imgui.GetStyle().ItemSpacing.x
+        local w = math.floor((imgui.GetContentRegionAvail().x - sp * (cols - 1)) / cols)
+        for i, s in ipairs(HH_SET.styles) do
+            if (i - 1) % cols ~= 0 then imgui.SameLine() end
+            if HH_SET.pill((HH_SET.ro() and s[1] or s[2]) .. "##style_" .. i, iniData.settings.style == i, imgui.ImVec2(w, 30)) then
+                iniData.settings.style = i
+                inicfg.save(iniData, directIni)
             end
         end
-    end
+    HH_SET.endCard()
 
-    imgui.Spacing()
-    imgui.Separator()
-    imgui.Spacing()
-    imgui.TextColored(imgui.ImVec4(0.5, 0.7, 1.0, 1.0),
-        iniData.settings.lang == 0 and 'Puncte Helper:' or 'Helper Points:')
-
-    imgui.Text(iniData.settings.lang == 0 and 'Puncte curente:' or 'Current points:')
-    imgui.PushItemWidth(150)
-    if imgui.InputFloat('##helperpoints_score', helperPointsScoreBuf, 0.5, 1.0, '%.6g') then
-        if helperPointsScoreBuf[0] < 0 then helperPointsScoreBuf[0] = 0 end
-        helperPointsIni.main.score = helperPointsScoreBuf[0]
-        helperPointsSave()
-    end
-    imgui.PopItemWidth()
-
-    imgui.Text(iniData.settings.lang == 0 and 'Tinta:' or 'Goal:')
-    imgui.PushItemWidth(150)
-    if imgui.InputFloat('##helperpoints_goal', helperPointsGoalBuf, 0.5, 1.0, '%.6g') then
-        if helperPointsGoalBuf[0] < 0 then helperPointsGoalBuf[0] = 0 end
-        helperPointsIni.main.goal = helperPointsGoalBuf[0]
-        helperPointsSave()
-    end
-    imgui.PopItemWidth()
-
-    if imgui.Checkbox(iniData.settings.lang == 0 and 'Blocheaza pozitia##helperpoints_lock' or 'Lock position##helperpoints_lock', helperPointsLockedBuf) then
-        helperPointsIni.main.locked = helperPointsLockedBuf[0]
-        helperPointsSave()
-    end
-    if imgui.Checkbox(iniData.settings.lang == 0 and 'Activeaza overlay-ul##helperpoints_enabled' or 'Enable overlay##helperpoints_enabled', helperPointsOverlayBuf) then
-        helperPointsIni.main.overlay_enabled = helperPointsOverlayBuf[0]
-        helperPointsSave()
-    end
-    if imgui.Checkbox(iniData.settings.lang == 0 and 'Mesaj in chat (+puncte)##helperpoints_chatmsg' or 'Chat message (+points)##helperpoints_chatmsg', helperPointsChatMsgBuf) then
-        helperPointsIni.main.chat_message = helperPointsChatMsgBuf[0]
-        helperPointsSave()
-    end
-    if imgui.Button(imgui.pre('undo') .. (iniData.settings.lang == 0 and 'Reseteaza punctele##helperpoints_reset' or 'Reset points##helperpoints_reset'), imgui.ImVec2(185, 26)) then
-        helperPointsIni.main.score = 0
-        helperPointsScoreBuf[0] = 0
-        helperPointsSave()
-    end
-
-    imgui.Spacing()
-    imgui.Spacing()
-    
-    if iniData.settings.lang == 0 then
-        imgui.TextColored(imgui.ImVec4(0.5, 0.7, 1.0, 1.0), imgui.pre("pin") .. "Pozitionare Text Helper Duty:")
-    else
-        imgui.TextColored(imgui.ImVec4(0.5, 0.7, 1.0, 1.0), imgui.pre("pin") .. "Helper Duty Text Positioning:")
-    end
-    imgui.Separator()
-    imgui.Spacing()
-    
-    imgui.PushItemWidth(250)
-    if iniData.settings.lang == 0 then
-        if imgui.SliderFloat("Pozitie pe Orizizontala (X)", slider_hduty_x, 0.0, 2000.0, "%.1f") then
-            iniData.settings.hduty_x = slider_hduty_x[0]
-            inicfg.save(iniData, directIni)
-        end
-        if imgui.SliderFloat("Pozitie pe Verticala (Y)", slider_hduty_y, 0.0, 1200.0, "%.1f") then
-            iniData.settings.hduty_y = slider_hduty_y[0]
-            inicfg.save(iniData, directIni)
-        end
-    else
-        if imgui.SliderFloat("Horizontal Position (X)", slider_hduty_x, 0.0, 2000.0, "%.1f") then
-            iniData.settings.hduty_x = slider_hduty_x[0]
-            inicfg.save(iniData, directIni)
-        end
-        if imgui.SliderFloat("Vertical Position (Y)", slider_hduty_y, 0.0, 1200.0, "%.1f") then
-            iniData.settings.hduty_y = slider_hduty_y[0]
-            inicfg.save(iniData, directIni)
-        end
-    end
-    imgui.PopItemWidth()
-    
-    imgui.Spacing()
-    if iniData.settings.lang == 0 then
-        if imgui.Button(imgui.pre("undo") .. "Reseteaza pozitiile", imgui.ImVec2(250, 26)) then
-            slider_hduty_x[0] = 1650.0
-            slider_hduty_y[0] = 2.5
-            iniData.settings.hduty_x = 1650.0
-            iniData.settings.hduty_y = 2.5
-            inicfg.save(iniData, directIni)
-            sampAddChatMessage("{f54242}[HelperHelp]{ffffff} Pozitiile Helper Duty au fost resetate la valorile implicite", -1)
-        end
-    else
-        if imgui.Button(imgui.pre("undo") .. "Reset positions", imgui.ImVec2(250, 26)) then
-            slider_hduty_x[0] = 1650.0
-            slider_hduty_y[0] = 2.5
-            iniData.settings.hduty_x = 1650.0
-            iniData.settings.hduty_y = 2.5
-            inicfg.save(iniData, directIni)
-            sampAddChatMessage("{f54242}[HelperHelp]{ffffff} Helper Duty positions have been reset to default values", -1)
-        end
-    end
-    imgui.Spacing()
-    imgui.Spacing()
-
-    if iniData.settings.lang == 0 then
-        imgui.TextColored(imgui.ImVec4(0.5, 0.7, 1.0, 1.0), imgui.pre("palette") .. "Selecteaza o tema vizuala:")
-    else
-        imgui.TextColored(imgui.ImVec4(0.5, 0.7, 1.0, 1.0), imgui.pre("palette") .. "Select a visual theme:")
-    end
-    imgui.Separator()
-    imgui.Spacing()
-    
-    local legacyThemeNames = {
-        "Cyber Purple", "Golden Amber", "Glacial Blue", "Ruby Velvet", "Forest Emerald",
-        "Toxic Lime", "Mystic Orchid", "Deep Sea Teal", "Iron Grey", "Magma",
-        "Cyberpunk Pink", "Neon Acid", "Royal Gold", "Void Space", "Blood Moon"
-    }
-    local legacyThemeCount = #legacyThemeNames
-    local totalThemeCount = legacyThemeCount + #HHThemeLib.list
-    local themesPerColumn = math.ceil(totalThemeCount / 3)
-
-    imgui.Columns(3, "##themes_columns", false)
-    imgui.SetColumnWidth(0, 170)
-    imgui.SetColumnWidth(1, 170)
-    for i = 1, totalThemeCount do
-        if i > 1 and (i - 1) % themesPerColumn == 0 then
-            imgui.NextColumn()
-        end
-        local themeName = i <= legacyThemeCount and legacyThemeNames[i]
-                         or HHThemeLib.list[i - legacyThemeCount].name
-        if radioButtonBoolWhite(themeName .. "##theme" .. i, iniData.settings.theme == i) then
-            iniData.settings.theme = i
-            inicfg.save(iniData, directIni)
-        end
-    end
-
-    imgui.Columns(1)  
-    imgui.Spacing()
-    imgui.Spacing()
-    
-    if iniData.settings.lang == 0 then
-        imgui.Text("Presetari Stil Structura:")
-    else
-        imgui.Text("Layout Style Presets:")
-    end
-    imgui.Separator()
-    imgui.Spacing()
-
-    imgui.Columns(2, "##styles_columns", false)
-    imgui.SetColumnWidth(0, 200)
-
-    if iniData.settings.lang == 0 then
-        if radioButtonBoolWhite("Rounded (Modern)", iniData.settings.style == 1) then
-            iniData.settings.style = 1; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Classic (Patrat)", iniData.settings.style == 2) then
-            iniData.settings.style = 2; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Compact (Mic)", iniData.settings.style == 3) then
-            iniData.settings.style = 3; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Sci-Fi Ultra", iniData.settings.style == 4) then
-            iniData.settings.style = 4; inicfg.save(iniData, directIni)
-        end
-
-        imgui.NextColumn() 
-
-        if radioButtonBoolWhite("Sharp Gaming", iniData.settings.style == 5) then
-            iniData.settings.style = 5; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Console Retro", iniData.settings.style == 6) then
-            iniData.settings.style = 6; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Mobile Flat", iniData.settings.style == 7) then
-            iniData.settings.style = 7; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Bubbles Style", iniData.settings.style == 8) then
-            iniData.settings.style = 8; inicfg.save(iniData, directIni)
-        end
-    else
-        if radioButtonBoolWhite("Rounded (Modern)", iniData.settings.style == 1) then
-            iniData.settings.style = 1; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Classic (Square)", iniData.settings.style == 2) then
-            iniData.settings.style = 2; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Compact (Small)", iniData.settings.style == 3) then
-            iniData.settings.style = 3; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Sci-Fi Ultra", iniData.settings.style == 4) then
-            iniData.settings.style = 4; inicfg.save(iniData, directIni)
-        end
-
-        imgui.NextColumn() 
-
-        if radioButtonBoolWhite("Sharp Gaming", iniData.settings.style == 5) then
-            iniData.settings.style = 5; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Console Retro", iniData.settings.style == 6) then
-            iniData.settings.style = 6; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Mobile Flat", iniData.settings.style == 7) then
-            iniData.settings.style = 7; inicfg.save(iniData, directIni)
-        end
-        if radioButtonBoolWhite("Bubbles Style", iniData.settings.style == 8) then
-            iniData.settings.style = 8; inicfg.save(iniData, directIni)
-        end
-    end
-
-    imgui.Columns(1) 
-    imgui.Spacing()
-    
-    if iniData.settings.lang == 0 then
-        imgui.TextColored(imgui.ImVec4(0.5, 0.7, 1.0, 1.0), imgui.pre("sliders") .. "Ajustari fine interfata:")
-    else
-        imgui.TextColored(imgui.ImVec4(0.5, 0.7, 1.0, 1.0), imgui.pre("sliders") .. "UI Fine adjustments:")
-    end
-    imgui.Separator()
-    imgui.Spacing()
-    
-    imgui.BeginGroup()
-        if iniData.settings.lang == 0 then
-            imgui.Text("Opacitate Meniu:")
-        else
-            imgui.Text("Menu Opacity:")
-        end
-        imgui.PushItemWidth(170)
+    HH_SET.beginCard("set_fine_a", 0)
+        HH_SET.cardTitle("sliders", L("Fereastra", "Window"))
+        HH_SET.row(L("Opacitate", "Opacity"), 120)
         if imgui.SliderFloat("##alpha_slider", slider_alpha, 0.2, 1.0, "%.2f") then
-            iniData.settings.win_alpha = slider_alpha[0]
-            inicfg.save(iniData, directIni)
+            iniData.settings.win_alpha = slider_alpha[0]; inicfg.save(iniData, directIni)
         end
-        imgui.PopItemWidth()
-    imgui.EndGroup()
-
-    imgui.SameLine(230)
-
-    imgui.BeginGroup()
-        if iniData.settings.lang == 0 then
-            imgui.Text("Setari Margine Butoane:")
-        else
-            imgui.Text("Button Border Settings:")
+        HH_SET.endRow()
+        HH_SET.row(L("Scalare", "Scale"), 120)
+        if imgui.SliderFloat("##scale_slider", slider_scale, 0.8, 1.4, "%.2f x") then
+            iniData.settings.global_scale = slider_scale[0]; inicfg.save(iniData, directIni)
         end
-        imgui.PushItemWidth(170)
+        HH_SET.endRow()
+    HH_SET.endCard()
+
+    HH_SET.beginCard("set_fine_b", 0)
+        HH_SET.cardTitle("sliders", L("Margini", "Borders"))
+        HH_SET.row(L("Fereastra", "Window"), 120)
+        if imgui.SliderFloat("##border_slider", slider_border, 0.0, 3.0, "%.1f px") then
+            iniData.settings.border_size = slider_border[0]; inicfg.save(iniData, directIni)
+        end
+        HH_SET.endRow()
+        HH_SET.row(L("Butoane", "Buttons"), 120)
         if imgui.SliderFloat("##frame_border_slider", slider_frame_border, 0.0, 2.0, "%.1f px") then
-            iniData.settings.frame_border = slider_frame_border[0]
+            iniData.settings.frame_border = slider_frame_border[0]; inicfg.save(iniData, directIni)
+        end
+        HH_SET.endRow()
+    HH_SET.endCard()
+
+    HH_SET.beginCard("set_modern", 0)
+        HH_SET.cardTitle("star", L("Aspect modern", "Modern look"),
+            L("Carduri rotunjite, titluri cu bara de accent si culori armonizate cu tema.",
+              "Rounded cards, accent-bar headers and theme-harmonized colors."))
+        if HH_UI and HH_UI.modernBuf and imgui.Checkbox(L("Activeaza aspectul modern", "Enable modern look") .. "##hh_modern_ui", HH_UI.modernBuf) then
+            iniData.settings.modern_ui = HH_UI.modernBuf[0]
             inicfg.save(iniData, directIni)
         end
-        imgui.PopItemWidth()
-    imgui.EndGroup()
+    HH_SET.endCard()
+end
 
+-- ---------------------------------------------------------------------
+-- intrarea principala (folosita de tabul Setari si de cautarea globala)
+-- ---------------------------------------------------------------------
+local function renderThemeSettings()
+    local L = HH_SET.L
+    local sections = {
+        { "cog",     L("General", "General"),         HH_SET.general },
+        { "star",    "Helper Points",                 HH_SET.points  },
+        { "pin",     "Helper Duty",                   HH_SET.duty    },
+        { "palette", L("Teme", "Themes"),             HH_SET.themes  },
+        { "sliders", L("Interfata", "Interface"),     HH_SET.ui      },
+    }
+
+    -- titlul paginii
+    imgui.SetWindowFontScale(1.3)
+    imgui.Text(imgui.pre("cog") .. L("Setari", "Settings"))
+    imgui.SetWindowFontScale(1.0)
+    imgui.TextDisabled(L("Toate optiunile se salveaza in moonloader\\config\\HelperHelp.ini",
+                         "All options are saved to moonloader\\config\\HelperHelp.ini"))
     imgui.Spacing()
 
-    imgui.BeginGroup()
-        if iniData.settings.lang == 0 then
-            imgui.Text("Setari Margine Fereastra:")
-        else
-            imgui.Text("Window Border Settings:")
+    -- navigare pe sectiuni (pastile)
+    local sp = imgui.GetStyle().ItemSpacing.x
+    local w = math.floor((imgui.GetContentRegionAvail().x - sp * (#sections - 1)) / #sections)
+    for i, s in ipairs(sections) do
+        if i > 1 then imgui.SameLine() end
+        if HH_SET.pill(imgui.pre(s[1]) .. s[2] .. "##set_sec_" .. i, HH_SET.tab == i, imgui.ImVec2(w, 32)) then
+            HH_SET.tab = i
         end
-        imgui.PushItemWidth(170)
-        if imgui.SliderFloat("##border_slider", slider_border, 0.0, 3.0, "%.1f px") then
-            iniData.settings.border_size = slider_border[0]
-            inicfg.save(iniData, directIni)
-        end
-        imgui.PopItemWidth()
-    imgui.EndGroup()
+    end
+    imgui.Spacing()
+    imgui.Separator()
+    imgui.Spacing()
 
-    imgui.SameLine(230)
-
-    imgui.BeginGroup()
-        if iniData.settings.lang == 0 then
-            imgui.Text("Marimea elementelor:")
-        else
-            imgui.Text("Element Scale Size:")
-        end
-        imgui.PushItemWidth(170)
-        if imgui.SliderFloat("##scale_slider", slider_scale, 0.8, 1.4, "%.2f x") then
-            iniData.settings.global_scale = slider_scale[0]
-            inicfg.save(iniData, directIni)
-        end
-        imgui.PopItemWidth()
-    imgui.EndGroup()
+    local sec = sections[HH_SET.tab] or sections[1]
+    sec[3]()
 end
 
 -- [ RENDER CARD CRATE ] --
 local function renderSingleCrateCard(crate)
-    local cardHeight = openedCrates[crate.name] and (45 + 30 + 25 + (#crate.items * 22) + 10) or 45
-    imgui.BeginChild("CrateCard_" .. crate.name, imgui.ImVec2(-1, cardHeight), true)
-        
-        imgui.ColorButton("##color_box_" .. crate.name, crate.color, 0, imgui.ImVec2(25, 25))
-        imgui.SameLine()
-        
-        imgui.SetCursorPosY(imgui.GetCursorPosY() + 3)
-        imgui.TextColored(crate.color, crate.name)
-        
-        imgui.SameLine(imgui.GetWindowWidth() - 100)
-        imgui.SetCursorPosY(imgui.GetCursorPosY() - 3)
-        
-        local btnLabel = ""
-        if iniData.settings.lang == 0 then
-            btnLabel = openedCrates[crate.name] and "Ascunde" or "Detalii"
-        else
-            btnLabel = openedCrates[crate.name] and "Hide" or "Details"
-        end
-        
-        imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(crate.color.x, crate.color.y, crate.color.z, 0.35))
-        imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(crate.color.x, crate.color.y, crate.color.z, 0.60))
-        imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(crate.color.x, crate.color.y, crate.color.z, 0.85))
-        imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1.0, 1.0, 1.0, 1.0))
-        
-        if imgui.Button(btnLabel .. " ##btn_" .. crate.name, imgui.ImVec2(80, 25)) then
-            openedCrates[crate.name] = not openedCrates[crate.name]
-        end
-        imgui.PopStyleColor(4)
-        
-        if openedCrates[crate.name] then
-            imgui.Spacing()
-            imgui.Separator()
-            imgui.Spacing()
-            
-            if iniData.settings.lang == 0 then
-                imgui.Text("Pret achizitie: ")
-            else
-                imgui.Text("Purchase price: ")
-            end
-            imgui.SameLine()
-            imgui.TextColored(imgui.ImVec4(1.0, 0.84, 0.0, 1.0), crate.priceGold) 
-            imgui.SameLine()
-            imgui.Text(" | ")
-            imgui.SameLine()
-            imgui.TextColored(imgui.ImVec4(0.65, 0.65, 0.65, 1.0), crate.priceMP) 
-            
-            imgui.Spacing()
-            if iniData.settings.lang == 0 then
-                imgui.TextColored(imgui.ImVec4(0.4, 0.7, 1.0, 1.0), "Iteme posibile si sanse (Drop-uri):")
-            else
-                imgui.TextColored(imgui.ImVec4(0.4, 0.7, 1.0, 1.0), "Possible items and chances (Drops):")
-            end
-            imgui.Spacing()
-            
-            for _, item in ipairs(crate.items) do
-                imgui.Bullet()
-                imgui.Text(item)
-            end
-        end
-    imgui.EndChild()
-    imgui.Spacing()
+    if HH_UI.crateCard(crate, openedCrates[crate.name]) then
+        openedCrates[crate.name] = not openedCrates[crate.name]
+    end
 end
 
 -- [ BIBLIOTECA DE TEME ] --
@@ -5717,77 +5778,138 @@ end
 local function drawHelperPointsOverlay()
     applyTheme(iniData.settings.theme)
     applyStyle(iniData.settings.style)
-    local themeColors = imgui.GetStyle().Colors
 
-    local flags
-    local label
-    if helperPointsIni.main.locked then
-        flags = imgui.WindowFlags.NoTitleBar + imgui.WindowFlags.NoResize + imgui.WindowFlags.NoScrollbar
-              + imgui.WindowFlags.NoCollapse + imgui.WindowFlags.NoMove + imgui.WindowFlags.NoBackground
-              + imgui.WindowFlags.NoInputs + imgui.WindowFlags.AlwaysAutoResize
-        label = '##helperpoints_overlay'
-    else
-        flags = imgui.WindowFlags.NoResize + imgui.WindowFlags.NoScrollbar
-              + imgui.WindowFlags.NoCollapse + imgui.WindowFlags.AlwaysAutoResize
-        label = u8('Helper Points (trage)##helperpoints_overlay')
+    local isRo = iniData.settings.lang == 0
+    local locked = helperPointsIni.main.locked
+
+    local flags = imgui.WindowFlags.NoResize + imgui.WindowFlags.NoScrollbar
+                + imgui.WindowFlags.NoCollapse + imgui.WindowFlags.NoBackground
+                + imgui.WindowFlags.AlwaysAutoResize + imgui.WindowFlags.NoTitleBar
+                + imgui.WindowFlags.NoSavedSettings
+    if locked then
+        flags = flags + imgui.WindowFlags.NoMove + imgui.WindowFlags.NoInputs
     end
+    local label = '##helperpoints_overlay'
 
     imgui.SetNextWindowPos(imgui.ImVec2(helperPointsIni.main.pos_x, helperPointsIni.main.pos_y),
-        helperPointsIni.main.locked and imgui.Cond.Always or imgui.Cond.FirstUseEver)
+        locked and imgui.Cond.Always or imgui.Cond.FirstUseEver)
+    imgui.PushStyleVarVec2(imgui.StyleVar.WindowPadding, imgui.ImVec2(0, 0))
+    imgui.PushStyleVarFloat(imgui.StyleVar.WindowBorderSize, 0)
     imgui.Begin(label, nil, flags)
-        local windowWidth = imgui.GetWindowWidth()
-        local title = u8('Helper Points')
-        local pointsLabel = u8('Puncte: ')
-        local scoreText = u8(helperPointsFormat(helperPointsIni.main.score))
-        local targetLabel = u8(' / Tinta: ')
-        local targetText = u8(helperPointsFormat(helperPointsIni.main.goal))
+        local dl = imgui.GetWindowDrawList()
+        local origin = imgui.GetCursorScreenPos()
+        local V2, V4 = imgui.ImVec2, imgui.ImVec4
+        local function col(r, g, b, a) return imgui.GetColorU32Vec4(V4(r, g, b, a)) end
 
-        imgui.SetWindowFontScale(1.35)
-        local titleWidth = imgui.CalcTextSize(title).x
-        imgui.SetCursorPosX((windowWidth - titleWidth) * 0.5)
-        helperPointsTextWithShadow(imgui.ImVec4(1.0, 0.388, 0.278, 1.0), title)
+        local score = helperPointsIni.main.score
+        local goal  = helperPointsIni.main.goal
+        local ratio = goal > 0 and math.min(score / goal, 1.0) or 0
+        local done  = ratio >= 1.0
+        local barCol = helperPointsBarColor(ratio, 1.0)
 
-        imgui.SetWindowFontScale(1.1)
-        local pointsWidth = imgui.CalcTextSize(pointsLabel).x
-                          + imgui.CalcTextSize(scoreText).x
-                          + imgui.CalcTextSize(targetLabel).x
-                          + imgui.CalcTextSize(targetText).x
-        imgui.SetCursorPosX((windowWidth - pointsWidth) * 0.5)
-        helperPointsTextWithShadow(imgui.GetStyle().Colors[imgui.Col.Text], pointsLabel)
-        imgui.SameLine(0, 0)
-        helperPointsTextWithShadow(imgui.ImVec4(0.0, 1.0, 0.0, 1.0), scoreText)
-        imgui.SameLine(0, 0)
-        helperPointsTextWithShadow(imgui.GetStyle().Colors[imgui.Col.Text], targetLabel)
-        imgui.SameLine(0, 0)
-        helperPointsTextWithShadow(imgui.ImVec4(1.0, 0.0, 0.0, 1.0), targetText)
+        local S = helperPointsIni.main.scale or 1.0
+        if S < 0.5 then S = 0.5 elseif S > 3.0 then S = 3.0 end
 
-        imgui.SetWindowFontScale(1.0)
-        local ratio = helperPointsIni.main.goal > 0
-                  and math.min(helperPointsIni.main.score / helperPointsIni.main.goal, 1.0) or 0
-        imgui.SetCursorPosX((windowWidth - 150) * 0.5)
-        local progressText = ('%.0f%%'):format(ratio * 100)
-        imgui.PushStyleColor(imgui.Col.PlotHistogram, helperPointsBarColor(ratio, 0.95))
-        imgui.PushStyleColor(imgui.Col.FrameBg, themeColors[imgui.Col.FrameBg])
-        imgui.ProgressBar(ratio, imgui.ImVec2(150, 18), '')
-        imgui.PopStyleColor(2)
+        local title      = u8('HELPER POINTS')
+        local lbl1       = u8(isRo and 'Puncte: ' or 'Points: ')
+        local lbl2       = u8(isRo and '  /  Tinta: ' or '  /  Goal: ')
+        local scoreText  = u8(helperPointsFormat(score))
+        local goalText   = u8(helperPointsFormat(goal))
+        local percentTxt = ('%.0f%%'):format(ratio * 100)
+        local star       = imgui.ico('star')
+        local headText   = (star ~= '' and (star .. '  ' .. title .. '  ' .. star) or title)
 
-        local progressMin = imgui.GetItemRectMin()
-        local progressMax = imgui.GetItemRectMax()
-        local progressTextSize = imgui.CalcTextSize(progressText)
-        local progressTextPos = imgui.ImVec2(
-            progressMin.x + (progressMax.x - progressMin.x - progressTextSize.x) * 0.5,
-            progressMin.y + (progressMax.y - progressMin.y - progressTextSize.y) * 0.5
-        )
-        local progressDrawList = imgui.GetWindowDrawList()
-        for _, offset in ipairs({
-            imgui.ImVec2(-1, 0), imgui.ImVec2(1, 0),
-            imgui.ImVec2(0, -1), imgui.ImVec2(0, 1)
-        }) do
-            progressDrawList:AddText(progressTextPos + offset, 0xFF000000, progressText)
+        local function measure(text, scale)
+            imgui.SetWindowFontScale(scale)
+            local sz = imgui.CalcTextSize(text)
+            imgui.SetWindowFontScale(1.0)
+            return sz.x, sz.y
         end
-        progressDrawList:AddText(progressTextPos, 0xFFFFFF00, progressText)
+        -- TextColored trateaza % ca formatare, deci il dublam (altfel "1%" ajunge "1")
+        local function put(x, y, color, text, scale)
+            local safe = text:gsub('%%', '%%%%')
+            imgui.SetWindowFontScale(scale)
+            for _, o in ipairs({ {-1, 0}, {1, 0}, {0, -1}, {0, 1}, {1, 1} }) do
+                imgui.SetCursorScreenPos(V2(x + o[1], y + o[2]))
+                imgui_real.TextColored(V4(0, 0, 0, 0.9), safe)
+            end
+            imgui.SetCursorScreenPos(V2(x, y))
+            imgui_real.TextColored(color, safe)
+            imgui.SetWindowFontScale(1.0)
+        end
 
-        if not helperPointsIni.main.locked then
+        local TS = helperPointsIni.main.title_scale or 1.6
+        if TS < 0.5 then TS = 0.5 elseif TS > 4.0 then TS = 4.0 end
+        local hS, vS, pS = TS * S, 1.3 * S, 0.9 * S
+        local headW, headH = measure(headText, hS)
+        local w1, vH = measure(lbl1, vS)
+        local w2 = measure(scoreText, vS)
+        local w3 = measure(lbl2, vS)
+        local w4 = measure(goalText, vS)
+        local lineW = w1 + w2 + w3 + w4
+        local padX = 12 * S
+        local barH = 16 * S
+        local W = math.max(190 * S, lineW + padX * 2, headW + padX * 2)
+
+        local y = 6 * S
+        local yHead = y;   y = y + headH + 5 * S
+        local yLine = y;   y = y + 7 * S
+        local yVal  = y;   y = y + vH + 6 * S
+        local yBar  = y;   y = y + barH
+        local H = y + 6 * S
+
+        local x0, y0 = origin.x, origin.y
+        local x1, y1 = x0 + W, y0 + H
+
+        -- Contur cand overlay-ul e in modul de mutare
+        if not locked then
+            dl:AddRect(V2(x0 - 4, y0 - 4), V2(x1 + 4, y1 + 4), col(0.30, 0.80, 1.00, 0.9), 6, 15, 1.5)
+        end
+
+        -- Titlu
+        put(x0 + (W - headW) * 0.5, y0 + yHead, V4(1.0, 0.42, 0.30, 1.0), headText, hS)
+
+        -- Linie separator cu gradient
+        local lx0, lx1, ly = x0 + 16 * S, x1 - 16 * S, y0 + yLine
+        local mid = (lx0 + lx1) * 0.5
+        local cT = col(barCol.x, barCol.y, barCol.z, 0.0)
+        local cM = col(barCol.x, barCol.y, barCol.z, 0.85)
+        local okGrad = pcall(function()
+            dl:AddRectFilledMultiColor(V2(lx0, ly), V2(mid, ly + 1.5), cT, cM, cM, cT)
+            dl:AddRectFilledMultiColor(V2(mid, ly), V2(lx1, ly + 1.5), cM, cT, cT, cM)
+        end)
+        if not okGrad then dl:AddLine(V2(lx0, ly), V2(lx1, ly), cM, 1.5) end
+
+        -- Linia: Puncte: X  /  Tinta: Y
+        local scoreColor = done and V4(1.0, 0.90, 0.30, 1.0) or V4(0.30, 1.0, 0.50, 1.0)
+        local white = V4(0.95, 0.95, 0.95, 1.0)
+        local lx = x0 + (W - lineW) * 0.5
+        local ly2 = y0 + yVal
+        put(lx, ly2, white, lbl1, vS);                      lx = lx + w1
+        put(lx, ly2, scoreColor, scoreText, vS);            lx = lx + w2
+        put(lx, ly2, white, lbl2, vS);                      lx = lx + w3
+        put(lx, ly2, V4(1.0, 0.38, 0.38, 1.0), goalText, vS)
+
+        -- Bara de progres
+        local bx0, bx1 = x0 + padX, x1 - padX
+        local by0, by1 = y0 + yBar, y0 + yBar + barH
+        local rr = barH * 0.5
+        dl:AddRectFilled(V2(bx0, by0), V2(bx1, by1), col(0.08, 0.07, 0.14, 0.85), rr)
+        if ratio > 0 then
+            local fx1 = bx0 + math.max((bx1 - bx0) * ratio, barH)
+            dl:AddRectFilled(V2(bx0, by0), V2(fx1, by1), col(barCol.x, barCol.y, barCol.z, 0.95), rr)
+            dl:AddRectFilled(V2(bx0 + 2, by0 + 1.5 * S), V2(fx1 - 2, by0 + barH * 0.4), col(1, 1, 1, 0.22), rr * 0.7)
+        end
+        dl:AddRect(V2(bx0, by0), V2(bx1, by1), col(0, 0, 0, 0.7), rr, 15, 1.0)
+
+        local pW, pH = measure(percentTxt, pS)
+        put(bx0 + (bx1 - bx0 - pW) * 0.5, by0 + (barH - pH) * 0.5, V4(1, 1, 1, 1), percentTxt, pS)
+
+        -- Dimensiunea ferestrei
+        imgui.SetCursorScreenPos(origin)
+        imgui.Dummy(V2(W, H))
+
+        if not locked then
             local pos = imgui.GetWindowPos()
             helperPointsIni.main.pos_x, helperPointsIni.main.pos_y = pos.x, pos.y
             if imgui.IsMouseReleased(0) then
@@ -5795,6 +5917,830 @@ local function drawHelperPointsOverlay()
             end
         end
     imgui.End()
+    imgui.PopStyleVar(2)
+end
+
+-- =====================================================================
+-- [ HH UI v2 ] aspect nou: header, sidebar animat, culori complete,
+-- fix pentru input-ul mimgui dupa Alt+Tab, Ctrl+F pentru cautare
+-- =====================================================================
+HH_UI = {
+    accent    = nil,      -- culoarea de accent a temei curente (ImVec4)
+    anim      = {},       -- stari de animatie pentru butoanele din sidebar
+    openT     = 0,        -- momentul deschiderii meniului (pentru fade-in)
+    wasOpen   = false,
+    focused   = true,     -- jocul e fereastra activa?
+    focusSearch = false,  -- cere focus pe bara de cautare in frame-ul urmator
+}
+
+function HH_UI.u32(r, g, b, a)
+    return imgui_real.GetColorU32Vec4(imgui_real.ImVec4(r, g, b, a))
+end
+
+function HH_UI.getAccent()
+    local a = HH_UI.accent
+    if a then return a end
+    return imgui_real.ImVec4(0.30, 0.80, 1.00, 1.00)
+end
+
+-- ---------- detectare focus fereastra joc (Alt+Tab) ----------
+pcall(ffi.cdef, 'void* __stdcall GetForegroundWindow(void);')
+pcall(ffi.cdef, 'unsigned long __stdcall GetWindowThreadProcessId(void* hWnd, unsigned long* lpdwProcessId);')
+pcall(ffi.cdef, 'unsigned long __stdcall GetCurrentProcessId(void);')
+HH_UI.pidBuf = ffi.new('unsigned long[1]')
+
+function HH_UI.isGameFocused()
+    local ok, res = pcall(function()
+        local hwnd = ffi.C.GetForegroundWindow()
+        if hwnd == nil then return false end
+        ffi.C.GetWindowThreadProcessId(hwnd, HH_UI.pidBuf)
+        return HH_UI.pidBuf[0] == ffi.C.GetCurrentProcessId()
+    end)
+    if not ok then return true end
+    return res
+end
+
+-- Goleste tastele "blocate" in mimgui. Dupa Alt+Tab, Windows nu mai trimite
+-- eliberarea tastei Alt/Ctrl catre joc, iar mimgui crede ca sunt inca apasate
+-- => InputText ignora caracterele si nu mai poti scrie.
+function HH_UI.resetInput(gained)
+    pcall(function()
+        local io = imgui_real.GetIO()
+        pcall(function() io:AddFocusEvent(gained and true or false) end)
+        pcall(function()
+            io.KeyCtrl, io.KeyShift, io.KeyAlt, io.KeySuper = false, false, false, false
+        end)
+        pcall(function() for i = 0, 511 do io.KeysDown[i] = false end end)
+    end)
+end
+
+-- apelat din bucla principala
+function HH_UI.tick(menuOpen)
+    local f = HH_UI.isGameFocused()
+    if f ~= HH_UI.focused then
+        HH_UI.focused = f
+        HH_UI.resetInput(f)
+    end
+    if not menuOpen then HH_UI.wasOpen = false end
+end
+
+function HH_UI.textInputActive()
+    local ok, r = pcall(function() return imgui_real.GetIO().WantTextInput end)
+    return ok and r or false
+end
+
+function HH_UI.toggleLang()
+    iniData.settings.lang = (iniData.settings.lang == 0) and 1 or 0
+    combo_lang[0] = iniData.settings.lang
+    inicfg.save(iniData, directIni)
+end
+
+function HH_UI.closeMenu()
+    WinState[0] = false
+    imgui_real.GetIO().WantCaptureKeyboard = false
+end
+
+-- Ctrl+F (0x11 = CTRL, 0x46 = F)
+function HH_UI.ctrlF()
+    return isKeyDown(0x11) and wasKeyPressed(0x46)
+end
+
+-- ---------- Helper Duty: starea ramane dupa reload (CTRL + R) ----------
+-- Se salveaza in %TEMP% impreuna cu PID-ul jocului + server + nick, deci se
+-- restaureaza DOAR daca e acelasi joc pornit, pe acelasi server, cu acelasi nick.
+HH_UI.dutyFile = (os.getenv('TEMP') or os.getenv('TMP') or '.') .. '\\hh_helper_duty.txt'
+
+function HH_UI.isDuty() return isHelperDuty end
+
+function HH_UI.pid()
+    local ok, r = pcall(function() return tonumber(ffi.C.GetCurrentProcessId()) end)
+    return ok and r or 0
+end
+
+function HH_UI.serverKey()
+    local ok, ip, port = pcall(sampGetCurrentServerAddress)
+    local okn, nick = pcall(function()
+        local _, id = sampGetPlayerIdByCharHandle(PLAYER_PED)
+        return sampGetPlayerNickname(id)
+    end)
+    return tostring(ok and ip or '') .. ':' .. tostring(ok and port or '') .. '|' .. tostring(okn and nick or '')
+end
+
+function HH_UI.setDuty(on)
+    isHelperDuty = on and true or false
+    pcall(function()
+        if isHelperDuty then
+            local f = io.open(HH_UI.dutyFile, 'w')
+            if f then
+                f:write(tostring(HH_UI.pid()), '\n', HH_UI.serverKey(), '\n')
+                f:close()
+            end
+        else
+            os.remove(HH_UI.dutyFile)
+        end
+    end)
+end
+
+function HH_UI.restoreDuty()
+    pcall(function()
+        local f = io.open(HH_UI.dutyFile, 'r')
+        if not f then return end
+        local pid, key = f:read('*l'), f:read('*l')
+        f:close()
+        if tonumber(pid) == HH_UI.pid() and key == HH_UI.serverKey() then
+            isHelperDuty = true
+        else
+            os.remove(HH_UI.dutyFile)
+        end
+    end)
+end
+
+-- ---------- culori suplimentare pentru toate temele ----------
+function HH_UI.finishTheme(themeId)
+    local style = imgui_real.GetStyle()
+    local c = style.Colors
+    local Col = imgui_real.Col
+    local V4 = imgui_real.ImVec4
+    local function get(n) local v = c[Col[n]]; return v.x, v.y, v.z, v.w end
+    local function set(n, r, g, b, a) if Col[n] ~= nil then c[Col[n]] = V4(r, g, b, a) end end
+
+    local ar, ag, ab
+    if themeId > 15 and HHThemeLib and HHThemeLib.list then
+        local t = HHThemeLib.list[themeId - 15] or HHThemeLib.list[1]
+        local rgb = HHThemeLib.rgb(t.accent)
+        ar, ag, ab = rgb[1], rgb[2], rgb[3]
+    else
+        ar, ag, ab = get("ButtonActive")
+    end
+    HH_UI.accent = V4(ar, ag, ab, 1.0)
+
+    local tr, tg, tb = get("Text")
+    local wr, wg, wb, wa = get("WindowBg")
+    local cr, cg, cb = get("ChildBg")
+    local br, bg, bb = get("Border")
+
+    set("TextDisabled", tr * 0.6, tg * 0.6, tb * 0.6, 1.0)
+    set("TextSelectedBg", ar, ag, ab, 0.35)
+    set("ResizeGrip", ar, ag, ab, 0.20)
+    set("ResizeGripHovered", ar, ag, ab, 0.55)
+    set("ResizeGripActive", ar, ag, ab, 0.85)
+    set("NavHighlight", ar, ag, ab, 1.0)
+    set("TitleBg", cr, cg, cb, 1.0)
+    set("TitleBgActive", cr, cg, cb, 1.0)
+    set("SeparatorHovered", ar, ag, ab, 0.70)
+    set("SeparatorActive", ar, ag, ab, 1.0)
+
+    do -- tab-uri (folosite la ClanTabs)
+        local hr, hg, hb = get("Header")
+        local hhr, hhg, hhb = get("HeaderHovered")
+        set("Tab", hr, hg, hb, 0.75)
+        set("TabHovered", hhr, hhg, hhb, 0.95)
+        set("TabActive", ar * 0.75, ag * 0.75, ab * 0.75, 1.0)
+        set("TabUnfocused", hr, hg, hb, 0.55)
+        set("TabUnfocusedActive", hr, hg, hb, 0.85)
+    end
+
+    if themeId <= 15 then -- temele vechi nu setau aceste culori
+        local btr, btg, btb = get("Button")
+        local bhr, bhg, bhb = get("ButtonHovered")
+        set("CheckMark", ar, ag, ab, 1.0)
+        set("SliderGrab", ar * 0.85, ag * 0.85, ab * 0.85, 1.0)
+        set("SliderGrabActive", ar, ag, ab, 1.0)
+        set("ScrollbarBg", wr, wg, wb, 0.35)
+        set("ScrollbarGrab", btr, btg, btb, 0.90)
+        set("ScrollbarGrabHovered", bhr, bhg, bhb, 1.0)
+        set("ScrollbarGrabActive", ar, ag, ab, 1.0)
+        set("Separator", br, bg, bb, 0.45)
+        set("PopupBg", wr, wg, wb, 0.98)
+    end
+end
+
+-- ---------- spatieri moderne, aplicate peste presetari ----------
+function HH_UI.finishStyle()
+    local style = imgui_real.GetStyle()
+    local s = iniData.settings.global_scale or 1.0
+    style.WindowPadding.x, style.WindowPadding.y = 12 * s, 10 * s
+    style.FramePadding.x, style.FramePadding.y = 8 * s, 5 * s
+    style.ItemInnerSpacing.x, style.ItemInnerSpacing.y = 6 * s, 4 * s
+    style.ScrollbarSize = 10 * s
+    style.GrabMinSize = 10 * s
+    style.ChildBorderSize = 1.0
+    style.PopupRounding = style.FrameRounding
+    style.TabRounding = style.FrameRounding
+    style.WindowTitleAlign.x, style.WindowTitleAlign.y = 0.5, 0.5
+    pcall(function() style.SelectableTextAlign.y = 0.5 end)
+end
+
+-- ---------- buton de navigare in sidebar (animat) ----------
+function imgui.hhNavItem(id, icon, label, active, h)
+    local V2 = imgui_real.ImVec2
+    local avail = imgui_real.GetContentRegionAvail()
+    local w = math.max(avail.x, 1)
+    local p = imgui_real.GetCursorScreenPos()
+    local pressed = imgui_real.InvisibleButton(id, V2(w, h))
+    local hovered = imgui_real.IsItemHovered(0)
+
+    local st = HH_UI.anim[id] or 0
+    local target = active and 1 or (hovered and 0.5 or 0)
+    st = st + (target - st) * math.min(1, imgui_real.GetIO().DeltaTime * 14)
+    HH_UI.anim[id] = st
+
+    local dl = imgui_real.GetWindowDrawList()
+    local a = HH_UI.getAccent()
+    local rnd = imgui_real.GetStyle().FrameRounding
+    local x0, y0, x1, y1 = p.x, p.y, p.x + w, p.y + h
+
+    if st > 0.01 then
+        dl:AddRectFilled(V2(x0, y0), V2(x1, y1), HH_UI.u32(a.x, a.y, a.z, 0.08 + 0.20 * st), rnd)
+    end
+    if active then
+        dl:AddRectFilled(V2(x0, y0 + 7), V2(x0 + 3, y1 - 7), HH_UI.u32(a.x, a.y, a.z, 1.0), 2)
+    end
+
+    local t = imgui_real.GetStyle().Colors[imgui_real.Col.Text]
+    local k = active and 1.0 or (0.70 + 0.30 * st)
+    local txtCol = HH_UI.u32(t.x, t.y, t.z, k)
+    local fs = imgui_real.GetFontSize()
+    local ty = y0 + (h - fs) * 0.5
+    local tx = x0 + 14 + 4 * st
+    if icon and icon ~= "" then
+        local icCol = active and HH_UI.u32(a.x, a.y, a.z, 1.0) or txtCol
+        dl:AddText(V2(tx, ty), icCol, icon)
+        tx = tx + fs + 10
+    end
+    dl:AddText(V2(tx, ty), txtCol, label)
+    return pressed
+end
+
+-- ---------- header-ul ferestrei principale ----------
+function imgui.hhHeader(title, subtitle, onClose, onLang, langLabel)
+    local V2 = imgui_real.ImVec2
+    local dl = imgui_real.GetWindowDrawList()
+    local wp = imgui_real.GetWindowPos()
+    local ww = imgui_real.GetWindowWidth()
+    local st = imgui_real.GetStyle()
+    local pad = st.WindowPadding
+    local a = HH_UI.getAccent()
+    local H = math.max(48, imgui_real.GetFontSize() * 2 + 18)
+
+    local x0, y0 = wp.x + pad.x, wp.y + pad.y
+    local x1, y1 = wp.x + ww - pad.x, y0 + H
+    dl:AddRectFilled(V2(x0, y0), V2(x1, y1), HH_UI.u32(a.x, a.y, a.z, 0.13), st.FrameRounding)
+    dl:AddRectFilled(V2(x0, y0 + 8), V2(x0 + 4, y1 - 8), HH_UI.u32(a.x, a.y, a.z, 1.0), 2)
+    pcall(function()
+        local mid = (x0 + x1) * 0.5
+        local cT, cM = HH_UI.u32(a.x, a.y, a.z, 0.0), HH_UI.u32(a.x, a.y, a.z, 0.9)
+        dl:AddRectFilledMultiColor(V2(x0, y1 - 1), V2(mid, y1), cT, cM, cM, cT)
+        dl:AddRectFilledMultiColor(V2(mid, y1 - 1), V2(x1, y1), cM, cT, cT, cM)
+    end)
+
+    -- iconita + titlu + subtitlu
+    local fs = imgui_real.GetFontSize()
+    local cx = x0 + 16
+    local ic = imgui.ico("lifering")
+    if ic ~= "" then
+        dl:AddText(V2(cx, y0 + (H - fs) * 0.5), HH_UI.u32(a.x, a.y, a.z, 1.0), ic)
+        cx = cx + fs + 12
+    end
+    local t = st.Colors[imgui_real.Col.Text]
+    local ty = y0 + (H - fs * 2 - 2) * 0.5
+    dl:AddText(V2(cx, ty), HH_UI.u32(t.x, t.y, t.z, 1.0), title)
+    dl:AddText(V2(cx, ty + fs + 2), HH_UI.u32(t.x, t.y, t.z, 0.55), subtitle)
+
+    -- butoane dreapta: limba + inchidere
+    local bh = 26
+    local by = (y0 - wp.y) + (H - bh) * 0.5
+    local closeX = ww - pad.x - 8 - bh
+    local langW = 46
+    imgui_real.SetCursorPos(V2(closeX - langW - 6, by))
+    imgui_real.PushStyleColor(imgui_real.Col.Button, imgui_real.ImVec4(a.x, a.y, a.z, 0.18))
+    imgui_real.PushStyleColor(imgui_real.Col.ButtonHovered, imgui_real.ImVec4(a.x, a.y, a.z, 0.35))
+    imgui_real.PushStyleColor(imgui_real.Col.ButtonActive, imgui_real.ImVec4(a.x, a.y, a.z, 0.55))
+    imgui_real.PushStyleColor(imgui_real.Col.Text, imgui_real.ImVec4(1, 1, 1, 1))
+    if imgui_real.Button(langLabel .. "##hh_lang", V2(langW, bh)) and onLang then onLang() end
+    if imgui_real.IsItemHovered(0) then imgui_real.SetTooltip("Romana / English") end
+    imgui_real.PopStyleColor(4)
+
+    imgui_real.SetCursorPos(V2(closeX, by))
+    imgui_real.PushStyleColor(imgui_real.Col.Button, imgui_real.ImVec4(0, 0, 0, 0))
+    imgui_real.PushStyleColor(imgui_real.Col.ButtonHovered, imgui_real.ImVec4(0.85, 0.20, 0.20, 0.85))
+    imgui_real.PushStyleColor(imgui_real.Col.ButtonActive, imgui_real.ImVec4(1.00, 0.25, 0.25, 1.00))
+    imgui_real.PushStyleColor(imgui_real.Col.Text, imgui_real.ImVec4(1, 1, 1, 1))
+    local x = imgui.ico("times"); if x == "" then x = "X" end
+    if imgui_real.Button(x .. "##hh_close", V2(bh, bh)) and onClose then onClose() end
+    imgui_real.PopStyleColor(4)
+
+    imgui_real.SetCursorPosY((y1 - wp.y) + 8)
+end
+-- =====================================================================
+
+-- =====================================================================
+-- [ HH SKIN ] aspect nou pentru TOT continutul meniului
+-- Suprascrie elementele de baza (carduri, titluri de sectiune, separatoare,
+-- bullet-uri, text colorat), deci toate tab-urile se schimba automat.
+-- Se poate dezactiva din Setari -> "Aspect modern".
+-- =====================================================================
+function HH_UI.skinOn()
+    return iniData.settings.modern_ui ~= false
+end
+
+-- amesteca o culoare cu alta (t = 0..1)
+function HH_UI.mix(a, b, t)
+    return imgui_real.ImVec4(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t, a.z + (b.z - a.z) * t, a.w)
+end
+
+-- Text colorat: culorile "tipatoare" (galben/verde/rosu pur) sunt armonizate cu tema
+HH_UI.rawTextColored = imgui.TextColored
+function imgui.TextColored(col, ...)
+    if HH_UI.skinOn() then
+        local t = imgui_real.GetStyle().Colors[imgui_real.Col.Text]
+        col = HH_UI.mix(col, t, 0.20)
+    end
+    return HH_UI.rawTextColored(col, ...)
+end
+
+-- Bullet: punct mic in culoarea de accent
+function imgui.Bullet()
+    if not HH_UI.skinOn() then return imgui_real.Bullet() end
+    local V2 = imgui_real.ImVec2
+    local p = imgui_real.GetCursorScreenPos()
+    local fs = imgui_real.GetFontSize()
+    local a = HH_UI.getAccent()
+    imgui_real.GetWindowDrawList():AddCircleFilled(V2(p.x + fs * 0.5, p.y + fs * 0.5), math.max(2.0, fs * 0.16), HH_UI.u32(a.x, a.y, a.z, 0.95), 12)
+    imgui_real.Dummy(V2(fs, fs))
+    imgui_real.SameLine(0, imgui_real.GetStyle().FramePadding.x)
+end
+function imgui.BulletText(...)
+    imgui.Bullet()
+    imgui_real.PushTextWrapPos(0.0)
+    imgui_real.Text(...)
+    imgui_real.PopTextWrapPos()
+end
+
+-- Separator: linie fina in culoarea temei
+function imgui.Separator()
+    if not HH_UI.skinOn() then return imgui_real.Separator() end
+    local a = HH_UI.getAccent()
+    imgui_real.PushStyleColor(imgui_real.Col.Separator, imgui_real.ImVec4(a.x, a.y, a.z, 0.30))
+    imgui_real.Separator()
+    imgui_real.PopStyleColor()
+end
+
+-- CollapsingHeader: bara de accent in stanga + padding mai mare + sageata la dreapta
+function imgui.CollapsingHeader(label, ...)
+    if not HH_UI.skinOn() then return imgui_real.CollapsingHeader(label, ...) end
+    local V2, V4 = imgui_real.ImVec2, imgui_real.ImVec4
+    local a = HH_UI.getAccent()
+    local h = imgui_real.GetStyle().Colors[imgui_real.Col.ChildBg]
+    local base = HH_UI.mix(V4(h.x, h.y, h.z, 1.0), V4(a.x, a.y, a.z, 1.0), 0.16)
+    imgui_real.PushStyleVarVec2(imgui_real.StyleVar.FramePadding, V2(12, 8))
+    imgui_real.PushStyleColor(imgui_real.Col.Header, V4(base.x, base.y, base.z, 0.95))
+    imgui_real.PushStyleColor(imgui_real.Col.HeaderHovered, V4(a.x, a.y, a.z, 0.30))
+    imgui_real.PushStyleColor(imgui_real.Col.HeaderActive, V4(a.x, a.y, a.z, 0.45))
+    local open = imgui_real.CollapsingHeader(label, ...)
+    imgui_real.PopStyleColor(3)
+    imgui_real.PopStyleVar()
+    local mn, mx = imgui_real.GetItemRectMin(), imgui_real.GetItemRectMax()
+    local dl = imgui_real.GetWindowDrawList()
+    dl:AddRectFilled(V2(mn.x, mn.y + 5), V2(mn.x + 3, mx.y - 5), HH_UI.u32(a.x, a.y, a.z, open and 1.0 or 0.55), 2)
+    return open
+end
+
+-- Carduri: copiii cu margine primesc fundal usor mai deschis (in functie de
+-- adancime), margine in culoarea temei si colturi rotunjite
+HH_UI.rawBeginChild = imgui.BeginChild
+function imgui.BeginChild(id, size, border, flags)
+    if not (border and HH_UI.skinOn()) then
+        return HH_UI.rawBeginChild(id, size, border, flags)
+    end
+    local V4 = imgui_real.ImVec4
+    local st = imgui_real.GetStyle()
+    local a = HH_UI.getAccent()
+    local bg = st.Colors[imgui_real.Col.ChildBg]
+    local depth = #HH_path
+    local lift = math.min(0.10, 0.035 * depth)
+    local c = HH_UI.mix(V4(bg.x, bg.y, bg.z, 1.0), V4(1, 1, 1, 1), lift)
+    c = HH_UI.mix(c, V4(a.x, a.y, a.z, 1.0), 0.04)
+    imgui_real.PushStyleColor(imgui_real.Col.ChildBg, V4(c.x, c.y, c.z, bg.w))
+    imgui_real.PushStyleColor(imgui_real.Col.Border, V4(a.x, a.y, a.z, 0.22))
+    imgui_real.PushStyleVarFloat(imgui_real.StyleVar.ChildRounding, math.max(st.ChildRounding, 6))
+    imgui_real.PushStyleVarFloat(imgui_real.StyleVar.ChildBorderSize, 1.0)
+    local r = HH_UI.rawBeginChild(id, size, border, flags)
+    imgui_real.PopStyleVar(2)
+    imgui_real.PopStyleColor(2)
+    return r
+end
+-- =====================================================================
+HH_UI.modernBuf = imgui.new.bool(iniData.settings.modern_ui ~= false)
+
+-- =====================================================================
+-- [ HELPER 2 v2 ] comenzi pe categorii, filtru, buton "in chat", regulament numerotat
+-- =====================================================================
+HH_UI.h2filter = imgui.new.char[64]('')
+HH_UI.h2 = {
+    cats = {
+        { icon = "flag", ro = "Evenimente", en = "Events", cmds = {
+            { "/stev",     "Scurtatura la /stopevent no winner",      "Shortcut for /stopevent no winner" },
+            { "/emoticon", "Anunta emoticon pe /e si opreste event",  "Announce emoticon on /e and stop event" },
+            { "/aiurea",   "Anunta aiurea pe /e si opreste event",    "Announce aiurea on /e and stop event" },
+            { "/caps",     "Anunta CapsLock pe /e si opreste event",  "Announce CapsLock on /e and stop event" },
+            { "/es",       "Te pune /eventsupport automat si da /join", "Auto-sets /eventsupport and performs /join" },
+            { "/ae <id>",  "Accepta un event (ID x)",                 "Accept an event (ID x)" },
+        }},
+        { icon = "users", ro = "Jucatori la event", en = "Event players", cmds = {
+            { "/hpall",     "Ofera HP maxim tuturor de la event",       "Give max HP to all event players" },
+            { "/armourall", "Ofera armura maxima tuturor de la event",  "Give max armour to all event players" },
+            { "/fzall",     "Ingheata toti jucatorii de la event",      "Freeze all event players" },
+            { "/unfzall",   "Dezgheata toti jucatorii de la event",     "Unfreeze all event players" },
+            { "/fz <id>",   "Ingheata un jucator anume",                "Freeze a specific player" },
+            { "/unfz <id>", "Dezgheata un jucator anume",               "Unfreeze a specific player" },
+        }},
+        { icon = "truck", ro = "Altele", en = "Other", cmds = {
+            { "/wagon", "Spawneaza un vagon (ID 570)", "Spawn a wagon (ID 570)" },
+        }},
+    },
+    rules = {
+        { "Jucatorii pot pune orice fel de premiu; prioritate au evenimentele cu premiile cele mai mari.", "Players can set any prize; priority goes to events with higher prizes." },
+        { "Trebuie sa supravegheati evenimentele acceptate pana la final (exceptie: SMS/Whisper/Trivia/Kill). Daca nu puteti, rugati un coleg sau nu acceptati.", "You must supervise accepted events until the end (except SMS/Whisper/Trivia/Kill). If unable, ask a colleague or do not accept." },
+        { "Nu sunteti obligati sa supravegheati event-urile organizate de admini.", "You are not required to supervise events organized by admins." },
+        { "Aveti voie sa va acceptati propriile evenimente cat timp respectati regulamentul si nu incurcati colegii.", "You may accept your own events as long as rules are followed and colleagues aren't hindered." },
+        { "Fiecare eveniment trebuie sa aiba titlu sugestiv, premiu specificat si ora aproximativa. Fara CAPS-LOCK excesiv.", "Each event must have a descriptive title, specified prize, and approximate time. No excessive CAPS-LOCK." },
+        { "Daca nu sunt suficienti membri din staff pentru help request-uri active, nu acceptati evenimente.", "If staff is low on active help requests, refrain from accepting events." },
+        { "Asigurati-va ca limbajul organizatorului pe /e este unul decent.", "Ensure the organizer's language on /e is appropriate." },
+        { "Nu favorizati prietenii, colegii de clan sau factiune la acceptarea evenimentelor.", "Do not show favoritism to friends, clan, or faction members." },
+        { "Prioritate acceptare: Staff -> Aprobate/sustinute de Staff -> Premii mari -> Amploare -> Simple.", "Acceptance priority: Staff -> Staff approved/supported -> High prizes -> Large-scale -> Simple." },
+        { "Nu acceptati evenimente de amploare cu premiu mai mic de $20,000.", "Do not accept large-scale events with prizes below $20,000." },
+        { "Opriti (/stopevent) evenimentele organizate incorect sau unde limbajul pe /e este inadecvat.", "Stop (/stopevent) incorrectly organized events or those with inappropriate language." },
+        { "Se pot accepta si event-uri cu premiu in Gold. Cine nu ofera premiul primeste Blacklist. Verificarea se face de Admin 6.", "Events with Gold prizes are allowed. Scammers get Blacklisted; verified by Admin 6." },
+        { "Inainte de acceptare, folositi /check si verificati daca jucatorul are banii necesari in banca.", "Before accepting, use /check to ensure the player has sufficient bank funds." },
+        { "Campania electorala (Mayor) este permisa DOAR pe perioada in care aplicatiile sunt deschise (inclusiv pe /e).", "Mayor campaign events are allowed ONLY while applications are open (including /e)." },
+    },
+}
+
+-- pune comanda in chat (fara s-o trimita), ca sa poti completa ID-ul
+function HH_UI.toChat(cmd)
+    local hasArg = cmd:find("<") ~= nil
+    local text = cmd:gsub("%s*<.->", "") .. (hasArg and " " or "")
+    HH_UI.closeMenu()
+    lua_thread.create(function()
+        wait(150)
+        pcall(sampSetChatInputEnabled, true)
+        pcall(sampSetChatInputText, text)
+    end)
+end
+
+-- titlu de sectiune cu iconita in culoarea de accent
+function HH_UI.h2Section(icon, title)
+    local a = HH_UI.getAccent()
+    imgui.Spacing()
+    imgui_real.TextColored(imgui.ImVec4(a.x, a.y, a.z, 1), imgui.pre(icon) .. title)
+    imgui.Separator()
+    imgui.Spacing()
+end
+
+-- card mic de informatie (iconita + text)
+function HH_UI.h2Info(id, icon, col, text, w)
+    imgui.BeginChild(id, imgui.ImVec2(w, 62), true)
+        imgui_real.TextColored(col, imgui.ico(icon))
+        imgui.SameLine()
+        imgui.TextWrapped(text)
+    imgui.EndChild()
+end
+
+-- card pentru o comanda
+function HH_UI.h2Cmd(id, cmd, desc, w, isRO)
+    local a = HH_UI.getAccent()
+    imgui.BeginChild(id, imgui.ImVec2(w, 66), true)
+        imgui.SetWindowFontScale(1.12)
+        imgui_real.TextColored(imgui.ImVec4(a.x, a.y, a.z, 1), cmd)
+        imgui.SetWindowFontScale(1.0)
+        local bw = 78
+        imgui.SameLine(imgui.GetWindowWidth() - bw - imgui.GetStyle().WindowPadding.x)
+        imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(a.x, a.y, a.z, 0.15))
+        imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(a.x, a.y, a.z, 0.35))
+        imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(a.x, a.y, a.z, 0.55))
+        if imgui.Button(imgui.pre("comment") .. "Chat##" .. id, imgui.ImVec2(bw, 0)) then
+            HH_UI.toChat(cmd)
+        end
+        imgui.PopStyleColor(3)
+        if imgui.IsItemHovered(0) then
+            imgui.SetTooltip(isRO and "Pune comanda in chat (nu o trimite)" or "Put the command in chat (doesn't send it)")
+        end
+        imgui.TextDisabled(desc)
+    imgui.EndChild()
+end
+
+function HH_UI.renderHelper2()
+    local isRO = (iniData.settings.lang == 0)
+    local a = HH_UI.getAccent()
+    local sp = imgui.GetStyle().ItemSpacing.x
+
+    -- titlu pagina
+    imgui.SetWindowFontScale(1.3)
+    imgui.Text(imgui.pre("hands") .. "Helper 2")
+    imgui.SetWindowFontScale(1.0)
+    imgui.TextDisabled(isRO and "Scurtaturi, comenzi rapide si regulamentul pentru Helperi."
+                             or "Shortcuts, quick commands and the Helper rules.")
+    imgui.Spacing()
+
+    imgui.BeginChild("Helper2_Scroll", imgui.ImVec2(0, 0), false)
+
+    -- 3 carduri de informatie pe un rand
+    local w3 = math.floor((imgui.GetContentRegionAvail().x - sp * 2) / 3)
+    HH_UI.h2Info("h2_info1", "info", imgui.ImVec4(a.x, a.y, a.z, 1),
+        isRO and "Scurtaturi si comenzi rapide pentru functia de Helper." or "Shortcuts and quick commands for the Helper role.", w3)
+    imgui.SameLine()
+    HH_UI.h2Info("h2_info2", "bullhorn", imgui.ImVec4(0.35, 0.85, 0.50, 1),
+        isRO and "Comenzile automate fac anunturi pe chat-ul de event (/e)." or "Automated commands announce on the event chat (/e).", w3)
+    imgui.SameLine()
+    HH_UI.h2Info("h2_info3", "warn", imgui.ImVec4(1.0, 0.70, 0.25, 1),
+        isRO and "Folosirea abuziva a comenzilor poate aduce sanctiuni." or "Abusing Helper commands may lead to penalties.", 0)
+
+    -- filtru
+    imgui.Spacing()
+    imgui.PushItemWidth(-1)
+    imgui.InputTextWithHint("##h2_filter", imgui.pre("search") .. (isRO and "Filtreaza comenzile (ex: fz, event, hp)..." or "Filter commands (e.g. fz, event, hp)..."), HH_UI.h2filter, 64)
+    imgui.PopItemWidth()
+    local f = ffi.string(HH_UI.h2filter):lower()
+
+    -- comenzi pe categorii, cate 2 pe rand
+    local w2 = math.floor((imgui.GetContentRegionAvail().x - sp) / 2)
+    local shownAny = false
+    for ci, cat in ipairs(HH_UI.h2.cats) do
+        local list = {}
+        for _, c in ipairs(cat.cmds) do
+            local desc = isRO and c[2] or c[3]
+            if f == "" or c[1]:lower():find(f, 1, true) or desc:lower():find(f, 1, true)
+               or (isRO and cat.ro or cat.en):lower():find(f, 1, true) then
+                list[#list + 1] = { c[1], desc }
+            end
+        end
+        if #list > 0 then
+            shownAny = true
+            HH_UI.h2Section(cat.icon, (isRO and cat.ro or cat.en) .. "  (" .. #list .. ")")
+            for i, c in ipairs(list) do
+                if i % 2 == 0 then imgui.SameLine() end
+                HH_UI.h2Cmd("h2_cmd_" .. ci .. "_" .. i, c[1], c[2], (i % 2 == 1 and i == #list) and 0 or w2, isRO)
+            end
+        end
+    end
+    if not shownAny then
+        imgui.TextDisabled(isRO and "Nicio comanda nu se potriveste filtrului." or "No command matches the filter.")
+    end
+
+    -- regulament numerotat
+    HH_UI.h2Section("gavel", isRO and "Regulament Helperi" or "Helper rules")
+    imgui.BeginChild("h2_rules", imgui.ImVec2(0, 60), true)
+        local V2 = imgui.ImVec2
+        local dl = imgui.GetWindowDrawList()
+        local fs = imgui.GetFontSize()
+        for i, r in ipairs(HH_UI.h2.rules) do
+            local p = imgui.GetCursorScreenPos()
+            local rad = fs * 0.62
+            dl:AddCircleFilled(V2(p.x + rad, p.y + fs * 0.5), rad, HH_UI.u32(a.x, a.y, a.z, 0.85), 20)
+            local num = tostring(i)
+            local ts = imgui.CalcTextSize(num)
+            dl:AddText(V2(p.x + rad - ts.x * 0.5, p.y + (fs - ts.y) * 0.5), HH_UI.u32(1, 1, 1, 1), num)
+            imgui.Dummy(V2(rad * 2, fs))
+            imgui.SameLine(0, 10)
+            imgui.TextWrapped(isRO and r[1] or r[2])
+            if i < #HH_UI.h2.rules then imgui.Spacing() end
+        end
+    imgui.EndChild()
+
+    imgui.EndChild()
+end
+
+-- =====================================================================
+-- [ CRATES v2 ] lista in stanga + panou de detalii cu tabel de drop-uri
+-- =====================================================================
+HH_UI.crateSel = 1
+HH_UI.crateCache = {}
+
+-- "Premium Account - 1 - Chance: 40%%" -> categorie "Premium Account", rand {"1", 40}
+function HH_UI.crateParse(crate)
+    local c = HH_UI.crateCache[crate]
+    if c then return c end
+    c = { cat = nil, rows = {}, total = 0 }
+    for i, item in ipairs(crate.items) do
+        local chance = tonumber((item:match("Chance:%s*([%d%.]+)"))) or 0
+        local label = item:gsub("%s*%-%s*Chance:.*$", "")
+        if i == 1 then
+            local cat, val = label:match("^(.-)%s+%-%s+(.+)$")
+            if cat then c.cat, label = cat, val end
+        end
+        c.rows[#c.rows + 1] = { label = label, chance = chance }
+        c.total = c.total + chance
+    end
+    HH_UI.crateCache[crate] = c
+    return c
+end
+
+function HH_UI.crateCmd(crate)
+    return ((crate.name:match("^(%w+)") or "unknown"):lower()) .. "crate"
+end
+
+-- raritate dupa sansa
+function HH_UI.rarity(ch, isRO)
+    if ch >= 30 then return isRO and "Comun" or "Common",       imgui.ImVec4(0.70, 0.72, 0.75, 1) end
+    if ch >= 15 then return isRO and "Rar" or "Rare",           imgui.ImVec4(0.35, 0.65, 1.00, 1) end
+    if ch >= 8  then return isRO and "Epic" or "Epic",          imgui.ImVec4(0.75, 0.40, 1.00, 1) end
+    return isRO and "Legendar" or "Legendary",                  imgui.ImVec4(1.00, 0.70, 0.20, 1)
+end
+
+-- "pastila" desenata (eticheta + valoare)
+function HH_UI.chip(label, value, col)
+    local V2 = imgui.ImVec2
+    local dl = imgui.GetWindowDrawList()
+    local p = imgui.GetCursorScreenPos()
+    local fs = imgui.GetFontSize()
+    local t1, t2 = imgui.CalcTextSize(label), imgui.CalcTextSize(value)
+    local h = fs + 12
+    local w = t1.x + t2.x + 30
+    dl:AddRectFilled(p, V2(p.x + w, p.y + h), HH_UI.u32(col.x, col.y, col.z, 0.16), h * 0.5)
+    dl:AddRect(p, V2(p.x + w, p.y + h), HH_UI.u32(col.x, col.y, col.z, 0.55), h * 0.5, 15, 1.0)
+    dl:AddText(V2(p.x + 12, p.y + 6), HH_UI.u32(1, 1, 1, 0.65), label)
+    dl:AddText(V2(p.x + 18 + t1.x, p.y + 6), HH_UI.u32(col.x, col.y, col.z, 1), value)
+    imgui.Dummy(V2(w, h))
+end
+
+-- tabelul de drop-uri cu bare de sansa
+function HH_UI.crateDrops(crate, isRO)
+    local V2 = imgui.ImVec2
+    local d = HH_UI.crateParse(crate)
+    local col = crate.color
+    local fs = imgui.GetFontSize()
+    local W = imgui.GetContentRegionAvail().x
+    local labelW = math.floor(W * 0.34)
+    local tagW = 80
+    local pctW = 52
+    local barW = math.max(40, W - labelW - tagW - pctW - 24)
+
+    -- cap de tabel
+    imgui.TextDisabled(isRO and "Recompensa" or "Reward")
+    imgui.SameLine(labelW + 8)
+    imgui.TextDisabled(isRO and "Sansa" or "Chance")
+    imgui.SameLine(labelW + 8 + barW + 12)
+    imgui.TextDisabled("%%")
+    imgui.SameLine(labelW + 8 + barW + 12 + pctW)
+    imgui.TextDisabled(isRO and "Raritate" or "Rarity")
+
+    local maxCh = 0
+    for _, r in ipairs(d.rows) do if r.chance > maxCh then maxCh = r.chance end end
+
+    for i, r in ipairs(d.rows) do
+        local dl = imgui.GetWindowDrawList()
+        local p = imgui.GetCursorScreenPos()
+        local rowH = fs + 14
+        -- fundal alternant
+        if i % 2 == 1 then
+            dl:AddRectFilled(V2(p.x - 4, p.y), V2(p.x + W + 4, p.y + rowH), HH_UI.u32(1, 1, 1, 0.035), 4)
+        end
+        local ty = p.y + (rowH - fs) * 0.5
+        -- recompensa
+        dl:AddText(V2(p.x + 6, ty), HH_UI.u32(1, 1, 1, 0.92), r.label)
+        -- bara
+        local bx, by, bh = p.x + labelW + 8, p.y + (rowH - 10) * 0.5, 10
+        dl:AddRectFilled(V2(bx, by), V2(bx + barW, by + bh), HH_UI.u32(0, 0, 0, 0.35), bh * 0.5)
+        local fill = maxCh > 0 and (r.chance / 100) or 0
+        if fill > 0 then
+            dl:AddRectFilled(V2(bx, by), V2(bx + math.max(barW * fill, bh), by + bh), HH_UI.u32(col.x, col.y, col.z, 0.90), bh * 0.5)
+        end
+        -- procent
+        local pct = (r.chance % 1 == 0) and (("%d%%"):format(r.chance)) or (("%.1f%%"):format(r.chance))
+        dl:AddText(V2(bx + barW + 12, ty), HH_UI.u32(col.x, col.y, col.z, 1), pct)
+        -- raritate
+        local tag, tc = HH_UI.rarity(r.chance, isRO)
+        local tx = bx + barW + 12 + pctW
+        local ts = imgui.CalcTextSize(tag)
+        dl:AddRectFilled(V2(tx, p.y + 4), V2(tx + ts.x + 14, p.y + rowH - 4), HH_UI.u32(tc.x, tc.y, tc.z, 0.18), 6)
+        dl:AddText(V2(tx + 7, ty), HH_UI.u32(tc.x, tc.y, tc.z, 1), tag)
+        imgui.Dummy(V2(W, rowH))
+    end
+end
+
+-- panoul complet de detalii pentru un crate
+function HH_UI.crateDetails(crate, isRO, withHeader)
+    local V2 = imgui.ImVec2
+    local col = crate.color
+    local d = HH_UI.crateParse(crate)
+    local cmd = HH_UI.crateCmd(crate)
+
+    if withHeader then
+        local dl = imgui.GetWindowDrawList()
+        local p = imgui.GetCursorScreenPos()
+        local s = 46
+        dl:AddRectFilled(p, V2(p.x + s, p.y + s), HH_UI.u32(col.x, col.y, col.z, 0.95), 10)
+        dl:AddRectFilled(V2(p.x + 6, p.y + 6), V2(p.x + s - 6, p.y + s * 0.45), HH_UI.u32(1, 1, 1, 0.18), 6)
+        local ic = imgui.ico("box")
+        if ic ~= "" then
+            local fs = imgui.GetFontSize()
+            dl:AddText(V2(p.x + (s - fs) * 0.5, p.y + (s - fs) * 0.5), HH_UI.u32(1, 1, 1, 0.95), ic)
+        end
+        imgui.Dummy(V2(s, s))
+        imgui.SameLine(0, 14)
+        imgui.BeginGroup()
+            imgui.SetWindowFontScale(1.35)
+            imgui_real.TextColored(col, crate.name)
+            imgui.SetWindowFontScale(1.0)
+            imgui.TextDisabled((isRO and "Recompensa: " or "Reward: ") .. (d.cat or "-") .. "   |   " .. #d.rows .. (isRO and " drop-uri posibile" or " possible drops"))
+        imgui.EndGroup()
+        imgui.Spacing()
+    end
+
+    -- preturi
+    HH_UI.chip("Gold", crate.priceGold, imgui.ImVec4(1.0, 0.82, 0.25, 1))
+    imgui.SameLine(0, 10)
+    HH_UI.chip("Mission Points", crate.priceMP, imgui.ImVec4(0.45, 0.80, 1.0, 1))
+    imgui.Spacing()
+
+    -- tabel drop-uri
+    HH_UI.h2Section("star", isRO and "Drop-uri posibile" or "Possible drops")
+    HH_UI.crateDrops(crate, isRO)
+    imgui.Spacing()
+
+    -- comenzi rapide
+    HH_UI.h2Section("terminal", isRO and "Comenzi rapide" or "Quick commands")
+    local a = HH_UI.getAccent()
+    imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(a.x, a.y, a.z, 0.15))
+    imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(a.x, a.y, a.z, 0.35))
+    imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(a.x, a.y, a.z, 0.55))
+    if imgui.Button(imgui.pre("bullhorn") .. "/an" .. cmd .. "##an_" .. cmd, imgui.ImVec2(0, 0)) then
+        HH_UI.toChat("/an" .. cmd)
+    end
+    if imgui.IsItemHovered(0) then imgui.SetTooltip(isRO and "Anunta pe /an (il pune in chat)" or "Announce on /an (puts it in chat)") end
+    imgui.SameLine()
+    if imgui.Button(imgui.pre("info") .. "." .. cmd .. "##dot_" .. cmd, imgui.ImVec2(0, 0)) then
+        HH_UI.toChat("." .. cmd)
+    end
+    if imgui.IsItemHovered(0) then imgui.SetTooltip(isRO and "Info doar pentru tine (il pune in chat)" or "Info only for you (puts it in chat)") end
+    imgui.PopStyleColor(3)
+end
+
+-- tabul Crates: lista + detalii
+function HH_UI.renderCrates(list)
+    local V2 = imgui.ImVec2
+    local isRO = (iniData.settings.lang == 0)
+    if HH_UI.crateSel > #list then HH_UI.crateSel = 1 end
+
+    imgui.BeginChild("CratesNav", V2(230, 0), true)
+        imgui.TextDisabled(isRO and "CUTII" or "CRATES")
+        imgui.Spacing()
+        local fs = imgui.GetFontSize()
+        for i, crate in ipairs(list) do
+            local active = (HH_UI.crateSel == i)
+            local w = imgui.GetContentRegionAvail().x
+            local h = fs * 2 + 14
+            local p = imgui.GetCursorScreenPos()
+            if imgui.InvisibleButton("##crate_nav_" .. i, V2(math.max(w, 1), h)) then HH_UI.crateSel = i end
+            local hov = imgui.IsItemHovered(0)
+            local dl = imgui.GetWindowDrawList()
+            local col = crate.color
+            if active or hov then
+                dl:AddRectFilled(p, V2(p.x + w, p.y + h), HH_UI.u32(col.x, col.y, col.z, active and 0.22 or 0.10), 6)
+            end
+            if active then
+                dl:AddRectFilled(V2(p.x, p.y + 6), V2(p.x + 3, p.y + h - 6), HH_UI.u32(col.x, col.y, col.z, 1), 2)
+            end
+            dl:AddRectFilled(V2(p.x + 10, p.y + (h - 18) * 0.5), V2(p.x + 28, p.y + (h + 18) * 0.5), HH_UI.u32(col.x, col.y, col.z, 1), 4)
+            dl:AddText(V2(p.x + 38, p.y + 6), HH_UI.u32(1, 1, 1, active and 1 or 0.85), crate.name)
+            dl:AddText(V2(p.x + 38, p.y + 8 + fs), HH_UI.u32(1, 1, 1, 0.45), crate.priceGold .. "  /  " .. crate.priceMP)
+        end
+    imgui.EndChild()
+
+    imgui.SameLine()
+
+    imgui.BeginChild("CratesDetails", V2(0, 0), true)
+        local crate = list[HH_UI.crateSel]
+        if crate then HH_UI.crateDetails(crate, isRO, true) end
+    imgui.EndChild()
+end
+
+-- card compact (folosit in cautarea globala)
+function HH_UI.crateCard(crate, opened)
+    local isRO = (iniData.settings.lang == 0)
+    local col = crate.color
+    imgui.BeginChild("CrateCard_" .. crate.name, imgui.ImVec2(-1, 52), true)
+        local p = imgui.GetCursorScreenPos()
+        imgui.GetWindowDrawList():AddRectFilled(p, imgui.ImVec2(p.x + 22, p.y + 22), HH_UI.u32(col.x, col.y, col.z, 1), 5)
+        imgui.Dummy(imgui.ImVec2(22, 22))
+        imgui.SameLine(0, 10)
+        imgui_real.TextColored(col, crate.name)
+        imgui.SameLine()
+        imgui.TextDisabled("  " .. crate.priceGold .. "  /  " .. crate.priceMP)
+        imgui.SameLine(imgui.GetWindowWidth() - 100)
+        imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(col.x, col.y, col.z, 0.30))
+        imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(col.x, col.y, col.z, 0.55))
+        imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(col.x, col.y, col.z, 0.80))
+        imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1, 1, 1, 1))
+        local pressed = imgui.Button((opened and (isRO and "Ascunde" or "Hide") or (isRO and "Detalii" or "Details")) .. "##crbtn_" .. crate.name, imgui.ImVec2(85, 0))
+        imgui.PopStyleColor(4)
+        if opened then
+            imgui.Spacing()
+            HH_UI.crateDetails(crate, isRO, false)
+        end
+    imgui.EndChild()
+    return pressed
 end
 
 -- [ MAIN THEME & STYLES APPLIER ] --
@@ -6101,73 +7047,89 @@ applyStyle = function(styleId)
     end
 end
 
+-- [FPS OPT] tema / stilul se aplica doar cand se schimba setarile (inainte: la fiecare frame)
+do
+    local rawTheme, rawStyle = applyTheme, applyStyle
+    local tId, tAlpha
+    local sId, sScale, sBorder, sFrame
+    applyTheme = function(themeId)
+        local a = iniData.settings.win_alpha
+        if themeId == tId and a == tAlpha then return end
+        tId, tAlpha = themeId, a
+        rawTheme(themeId)
+        pcall(HH_UI.finishTheme, themeId)
+    end
+    applyStyle = function(styleId)
+        local st = iniData.settings
+        if styleId == sId and st.global_scale == sScale and st.border_size == sBorder and st.frame_border == sFrame then return end
+        sId, sScale, sBorder, sFrame = styleId, st.global_scale, st.border_size, st.frame_border
+        rawStyle(styleId)
+        pcall(HH_UI.finishStyle)
+    end
+end
+
 -- [ MAIN RENDER LOOP ] --
 local MainWindow = imgui.OnFrame(function()
     return WinState[0]
 end, function(player)
+    -- la fiecare deschidere: fade-in + resetare taste blocate
+    if not HH_UI.wasOpen then
+        HH_UI.wasOpen = true
+        HH_UI.openT = os.clock()
+        HH_UI.resetInput(true)
+    end
+    local fade = math.min(1.0, (os.clock() - HH_UI.openT) / 0.18)
+
     local dispSz = imgui.GetIO().DisplaySize
     imgui.SetNextWindowPos(imgui.ImVec2(dispSz.x / 2, dispSz.y / 2), imgui.Cond.FirstUseEver, imgui.ImVec2(0.5, 0.5))
     imgui.SetNextWindowSize(imgui.ImVec2(math.min(1060, dispSz.x - 40), math.min(885, dispSz.y - 60)), imgui.Cond.FirstUseEver)
-    
-    imgui.Begin("Helper Menu ##MainWindow", WinState, imgui.WindowFlags.NoCollapse + imgui.WindowFlags.NoTitleBar + imgui.WindowFlags.NoNavInputs)
-    
+    pcall(imgui.SetNextWindowSizeConstraints, imgui.ImVec2(780, 480), imgui.ImVec2(10000, 10000))
+
     applyTheme(iniData.settings.theme)
     applyStyle(iniData.settings.style)
-    
-    -- [ TOP BAR ] --
-    local windowWidth = imgui.GetWindowWidth()
-    local headerShown = imgui.pre("lifering") .. headerText
-    local headerTextWidth = imgui.CalcTextSize(headerShown).x
-    local headerCenterX = (windowWidth - headerTextWidth) / 2
-    
-    imgui.SetCursorPosX(headerCenterX)
-    imgui.Text(headerShown)
-    
-    imgui.SameLine(windowWidth - 35)
-    imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(0, 0, 0, 0))
-    if buttonBlack(imgui.ico("times") ~= "" and imgui.ico("times") or "X", imgui.ImVec2(25, 20)) then
-        WinState[0] = false
-        imgui.GetIO().WantCaptureKeyboard = false
+
+    imgui.PushStyleVarFloat(imgui.StyleVar.Alpha, fade)
+    imgui.Begin("Helper Menu ##MainWindow", WinState, imgui.WindowFlags.NoCollapse + imgui.WindowFlags.NoTitleBar + imgui.WindowFlags.NoNavInputs)
+
+    local isROui = (iniData.settings.lang == 0)
+
+    -- [ HEADER ] --
+    imgui.hhHeader(
+        headerText,
+        isROui and "Ghid complet pentru Helperi  -  Ctrl+F pentru cautare" or "Complete Helper guide  -  Ctrl+F to search",
+        HH_UI.closeMenu,
+        HH_UI.toggleLang,
+        isROui and "RO" or "EN"
+    )
+
+    -- Ctrl+F = focus pe bara de cautare
+    if HH_UI.ctrlF() then
+        HH_UI.focusSearch = true
     end
-    imgui.PopStyleColor()
-    
-    imgui.Separator()
-    imgui.Spacing()
 
     -- [ LEFT SIDEBAR ] --
-    imgui.BeginChild("LeftSidebar", imgui.ImVec2(190, 0), true)
+    imgui.BeginChild("LeftSidebar", imgui.ImVec2(200, 0), true)
+    imgui.TextDisabled(isROui and "MENIU" or "MENU")
+    imgui.Spacing()
     for i, tab_name in ipairs(tabs) do
-        local is_active = (active_tab == i)
-        if is_active then
-            imgui.PushStyleColor(imgui.Col.Button, imgui.GetStyle().Colors[imgui.Col.ButtonActive])
-        end
-        
-        imgui.PushStyleVar(imgui.StyleVar.ButtonTextAlign, imgui.ImVec2(0.10, 0.5))
-        local tabPressed = buttonBlack(imgui.tabPre(i) .. tab_name .. "##tab_" .. i, imgui.ImVec2(-1, 35))
-        imgui.PopStyleVar()
-        imgui.navAccent(is_active)
-        if tabPressed then
+        if imgui.hhNavItem("##tab_" .. i, imgui.tabIcon(i), tab_name, active_tab == i, 36) then
             active_tab = i
-        end
-        
-        if is_active then
-            imgui.PopStyleColor()
+            -- daca era o cautare activa, o inchidem ca sa se vada tabul ales
+            if search_buffer[0] ~= 0 then ffi.copy(search_buffer, "") end
         end
     end
 
-    imgui.Spacing()
-    imgui.Separator()
     imgui.Spacing()
 
     local child_h = imgui.GetWindowHeight()
     local desired_button_y = child_h - 75
     if desired_button_y > imgui.GetCursorPosY() then imgui.SetCursorPosY(desired_button_y) end
-    
-    imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(0.80, 0.12, 0.12, 1.00))
-    imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(0.90, 0.18, 0.18, 1.00))
-    imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(1.00, 0.10, 0.10, 1.00))
+
+    imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(0.75, 0.15, 0.15, 0.55))
+    imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(0.88, 0.20, 0.20, 0.90))
+    imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(1.00, 0.25, 0.25, 1.00))
     imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1,1,1,1))
-    if imgui.Button(imgui.pre("signout") .. "Close", imgui.ImVec2(-1, 35)) then
+    if imgui.Button(imgui.pre("signout") .. (isROui and "Inchide" or "Close"), imgui.ImVec2(-1, 34)) then
         WinState[0] = false
         imgui.GetIO().WantCaptureKeyboard = false
         if sampSetCursorMode then sampSetCursorMode(0) end
@@ -6178,7 +7140,7 @@ end, function(player)
     local sidebarWidth = imgui.GetWindowWidth()
     local textWidth = getCleanTextWidth(footerText)
     local centerX = (sidebarWidth - textWidth) / 2
-    
+
     imgui.SetCursorPosX(centerX)
     renderSampColoredText(footerText)
 
@@ -6187,30 +7149,38 @@ end, function(player)
     imgui.SameLine()
 
     -- [ RIGHT MAIN PANEL ] --
-    -- [ RIGHT MAIN PANEL ] --
     imgui.BeginChild("MainContent", imgui.ImVec2(0, 0), true)
 
         local raw_search = ffi.string(search_buffer)
         local isSearchActive = (raw_search ~= "")
-        local inputWidth = isSearchActive and -85 or -1 
-        
+        local inputWidth = isSearchActive and -95 or -1
+
+        imgui.PushStyleVarVec2(imgui.StyleVar.FramePadding, imgui.ImVec2(10, 7))
         imgui.PushItemWidth(inputWidth)
-        if iniData.settings.lang == 0 then
-            imgui.InputTextWithHint("##search", imgui.pre("search") .. "Cauta global prin tot scriptul...", search_buffer, 256)
-        else
-            imgui.InputTextWithHint("##search", imgui.pre("search") .. "Search globally through the entire script...", search_buffer, 256)
+        if HH_UI.focusSearch then
+            imgui.SetKeyboardFocusHere(0)
+            HH_UI.focusSearch = false
+        end
+        imgui.InputTextWithHint("##hh_global_search",
+            imgui.pre("search") .. (isROui and "Cauta global prin tot scriptul...  (Ctrl+F)" or "Search globally through the entire script...  (Ctrl+F)"),
+            search_buffer, 256)
+        -- click pe bara => forteaza focusul (in caz ca ImGui a ramas cu alt element activ)
+        if imgui.IsItemHovered(0) and imgui.IsMouseClicked(0, false) and not imgui.IsItemActive() then
+            HH_UI.resetInput(true)
+            HH_UI.focusSearch = true
         end
         imgui.PopItemWidth()
-        
+
         if isSearchActive then
             imgui.SameLine()
-            if imgui.Button(imgui.pre("times") .. "Clear", imgui.ImVec2(75, 22)) then
+            if imgui.Button(imgui.pre("times") .. (isROui and "Sterge" or "Clear"), imgui.ImVec2(85, 0)) then
                 ffi.copy(search_buffer, "")
                 isSearchActive = false
                 raw_search = ""
                 imgui.GetIO().WantCaptureKeyboard = false
             end
         end
+        imgui.PopStyleVar()
         
         imgui.Spacing()
         imgui.Separator()
@@ -11294,11 +12264,7 @@ end, function(player)
                 imgui.EndChild()
 
             elseif active_tab == 4 then
-                imgui.BeginChild("CratesListWindow", imgui.ImVec2(0, 0), false)
-                for _, crate in ipairs(cratesData) do
-                    renderSingleCrateCard(crate)
-                end
-                imgui.EndChild()
+                HH_UI.renderCrates(cratesData)
 
             elseif active_tab == 5 then
                 -- [ NAVIGARE STaNGA: LISTa TOATE SISTEMELE ] --
@@ -15787,89 +16753,8 @@ end, function(player)
                 end
             imgui.EndChild() 
             
-            elseif active_tab == 8 then 
-            local isRO = (iniData.settings.lang == 0)
-            local w = imgui.GetWindowWidth()
-            
-            imgui.Spacing()
-            imgui.TextColored(imgui.ImVec4(1.0, 1.0, 0.0, 1.0), ">> H E L P E R - 2 <<")
-            imgui.Separator()
-            
-            imgui.BeginChild("Helper2_InfoText", imgui.ImVec2(-1, 80), true)
-                imgui.TextColored(imgui.ImVec4(0.26, 0.65, 0.39, 1), ">> ") imgui.SameLine()
-                imgui.TextWrapped(isRO and u8("Acest meniu contine scurtaturi si comenzi rapide pentru functia de Helper.") or "This menu contains shortcuts and quick commands for the Helper role.")                  
-                imgui.TextColored(imgui.ImVec4(0.26, 0.65, 0.39, 1), ">> ") imgui.SameLine()
-                imgui.TextWrapped(isRO and u8("Comenzile automate includ anunturi pe chat-ul evenimentului (/e).") or "Automated commands include announcements on the event chat (/e).")  
-                imgui.TextColored(imgui.ImVec4(0.26, 0.65, 0.39, 1), ">> ") imgui.SameLine()
-                imgui.TextWrapped(isRO and u8("Atentie: Utilizarea abuziva a comenzilor de helper poate aduce neplaceri.") or "Warning: Abusive use of Helper commands may lead to penalties.")
-            imgui.EndChild()
-            
-            imgui.Spacing()
-            
-            imgui.BeginChild("Helper2_LongList", imgui.ImVec2(-1, 0), true)
-                local list_title = isRO and u8(">> COMENZI SI SCURTATURI <<") or ">> COMMANDS AND SHORTCUTS <<"                
-                imgui.TextColored(imgui.ImVec4(1.0, 1.0, 0.0, 1.0), list_title)
-                imgui.Separator()
-                
-                local helper_cmds = {
-                    {"/stev", isRO and u8("Scurtatura la /stopevent no winner") or "Shortcut for /stopevent no winner"},
-                    {"/emoticon", isRO and u8("Anunta emoticon pe /e si opreste event") or "Announce emoticon on /e and stop event"},
-                    {"/aiurea", isRO and u8("Anunta aiurea pe /e si opreste event") or "Announce aiurea on /e and stop event"},
-                    {"/caps", isRO and u8("Anunta CapsLock pe /e si opreste event") or "Announce CapsLock on /e and stop event"},
-                    {"/hpall", isRO and u8("Ofera HP maxim tuturor de la event") or "Give max HP to all event players"},
-                    {"/armourall", isRO and u8("Ofera armura maxima tuturor de la event") or "Give max armour to all event players"},
-                    {"/fzall", isRO and u8("Ingheata toti jucatorii de la event") or "Freeze all event players"},
-                    {"/unfzall", isRO and u8("Dezgheata toti jucatorii de la event") or "Unfreeze all event players"},
-                    {"/fz <id>", isRO and u8("Ingheata un jucator anume") or "Freeze a specific player"},
-                    {"/unfz <id>", isRO and u8("Dezgheata un jucator anume") or "Unfreeze a specific player"},
-                    {"/wagon", isRO and u8("Spawneaza un vagon (ID 570)") or "Spawn a wagon (ID 570)"},
-                    {"/es", isRO and u8("Te pune /eventsupport automat si da /join") or "Auto-sets /eventsupport and performs /join"},
-                    {"/ae <id>", isRO and u8("Accepta un event (ID x)") or "Accept an event (ID x)"},
-                }
-
-                for _, data in ipairs(helper_cmds) do
-                    imgui.TextColored(imgui.ImVec4(0.26, 0.65, 0.39, 1), ">> ")
-                    imgui.SameLine()
-                    imgui.TextColored(imgui.ImVec4(0.0, 1.0, 0.0, 1.0), data[1])
-                    imgui.SameLine(180)
-                    imgui.TextWrapped("> " .. data[2])
-                    imgui.Separator()
-                end
-
-                imgui.Spacing()
-                imgui.Spacing()
-
-                -- SECTIUNE REGULAMENT
-                local rules_title = isRO and u8(">> REGULAMENT HELPERI <<") or ">> HELPER RULES <<"
-                imgui.TextColored(imgui.ImVec4(1.0, 1.0, 0.0, 1.0), rules_title)
-                imgui.Separator()
-
-                local helper_rules = {
-                    isRO and u8("Jucatorii pot pune orice fel de premiu; prioritate au evenimentele cu premiile cele mai mari.") or "Players can set any prize; priority goes to events with higher prizes.",
-                    isRO and u8("Trebuie sa supravegheati evenimentele acceptate pana la final (exceptie: SMS/Whisper/Trivia/Kill). Daca nu puteti, rugati un coleg sau nu acceptati.") or "You must supervise accepted events until the end (except SMS/Whisper/Trivia/Kill). If unable, ask a colleague or do not accept.",
-                    isRO and u8("Nu sunteti obligati sa supravegheati event-urile organizate de admini.") or "You are not required to supervise events organized by admins.",
-                    isRO and u8("Aveti voie sa va acceptati propriile evenimente cat timp respectati regulamentul si nu incurcati colegii.") or "You may accept your own events as long as rules are followed and colleagues aren't hindered.",
-                    isRO and u8("Fiecare eveniment trebuie sa aiba titlu sugestiv, premiu specificat si ora aproximativa. Fara CAPS-LOCK excesiv.") or "Each event must have a descriptive title, specified prize, and approximate time. No excessive CAPS-LOCK.",
-                    isRO and u8("Daca nu sunt suficienti membri din staff pentru help request-uri active, nu acceptati evenimente.") or "If staff is low on active help requests, refrain from accepting events.",
-                    isRO and u8("Asigurati-va ca limbajul organizatorului pe /e este unul decent.") or "Ensure the organizer's language on /e is appropriate.",
-                    isRO and u8("Nu favorizati prietenii, colegii de clan sau factiune la acceptarea evenimentelor.") or "Do not show favoritism to friends, clan, or faction members.",
-                    isRO and u8("Prioritate acceptare: Staff -> Aprobate/sustinute de Staff -> Premii mari -> Amploare -> Simple.") or "Acceptance priority: Staff -> Staff approved/supported -> High prizes -> Large-scale -> Simple.",
-                    isRO and u8("Nu acceptati evenimente de amploare cu premiu mai mic de $20,000.") or "Do not accept large-scale events with prizes below $20,000.",
-                    isRO and u8("Opriti (/stopevent) evenimentele organizate incorect sau unde limbajul pe /e este inadecvat.") or "Stop (/stopevent) incorrectly organized events or those with inappropriate language.",
-                    isRO and u8("Se pot accepta si event-uri cu premiu in Gold. Cine nu ofera premiul primeste Blacklist. Verificarea se face de Admin 6.") or "Events with Gold prizes are allowed. Scammers get Blacklisted; verified by Admin 6.",
-                    isRO and u8("Inainte de acceptare, folositi /check si verificati daca jucatorul are banii necesari in banca.") or "Before accepting, use /check to ensure the player has sufficient bank funds.",
-                    isRO and u8("Campania electorala (Mayor) este permisa DOAR pe perioada in care aplicatiile sunt deschise (inclusiv pe /e).") or "Mayor campaign events are allowed ONLY while applications are open (including /e)."
-                }
-
-                for _, rule in ipairs(helper_rules) do
-                    imgui.TextColored(imgui.ImVec4(1.0, 0.5, 0.0, 1.0), "* ")
-                    imgui.SameLine()
-                    imgui.TextWrapped(rule)
-                    imgui.Spacing()
-                end
-
-            imgui.EndChild()
-   
+            elseif active_tab == 8 then
+                HH_UI.renderHelper2()
 
             elseif active_tab == 9 then
                 renderThemeSettings()
@@ -15882,13 +16767,19 @@ end, function(player)
     imgui.EndChild()
 
     imgui.End()
+    imgui.PopStyleVar()
 end)
 
 function main()
     while not isSampAvailable() do wait(100) end
     render_font = renderCreateFont("Arial", 11, 13)
     local helperPointsOverlayFrame = imgui.OnFrame(
-        function() return helperPointsOverlayBuf[0] and not isPauseMenuActive() end,
+        function()
+            -- Overlay vizibil doar cand esti Helper Duty (ON); ramane vizibil si cu meniul deschis + "Muta overlay-ul cu mouse-ul" bifat (ca sa il poti pozitiona)
+            return helperPointsOverlayBuf[0]
+                and (isHelperDuty or (WinState[0] and helperPointsLockedBuf[0]))
+                and not isPauseMenuActive()
+        end,
         drawHelperPointsOverlay
     )
     helperPointsOverlayFrame.HideCursor = true
@@ -15900,21 +16791,38 @@ sampevents.onServerMessage = function(color, text)
     
     -- --- ROMANA ---
     if cleanText:find("Acum esti la datorie ca Helper.") then
-        isHelperDuty = true
+        HH_UI.setDuty(true)
     elseif cleanText:find("Nu mai esti la datorie ca Helper.") then
-        isHelperDuty = false
+        HH_UI.setDuty(false)
     elseif cleanText:find("Nu ai putut raspunde la timp, nu mai esti la datorie.") then
-        isHelperDuty = false
+        HH_UI.setDuty(false)
         
     -- --- ENGLEZA ---
     elseif cleanText:find("You are now on duty as a Helper.") then
-        isHelperDuty = true
+        HH_UI.setDuty(true)
     elseif cleanText:find("You are no longer on duty as a Helper.") then
-        isHelperDuty = false
+        HH_UI.setDuty(false)
     elseif cleanText:find("You failed to respond in time, you are now off duty.") then
-        isHelperDuty = false
+        HH_UI.setDuty(false)
     end
 end
+
+    -- conectare noua la server => nu mai esti la datorie
+    sampevents.onInitGame = function()
+        HH_UI.setDuty(false)
+    end
+
+    -- dupa CTRL + R: restaureaza Helper Duty (ON) daca e aceeasi sesiune de joc
+    lua_thread.create(function()
+        local t0 = os.clock()
+        while os.clock() - t0 < 20 do
+            local ok, gs = pcall(sampGetGamestate)
+            if not ok or gs == 3 then break end
+            wait(250)
+        end
+        wait(500)
+        HH_UI.restoreDuty()
+    end)
 
     sampevents.onSendCommand = function(command)
         if command:lower():match("^/sleep") then
@@ -16237,11 +17145,11 @@ end
     local cGray  = "{B4B4B4}"
     sampAddChatMessage(cGray .. "______________________________________________________", -1)    
     if iniData.settings.lang == 0 then
-        sampAddChatMessage(string.format("%s>> %sScriptul %sHelper Help v1.0a %sa fost incarcat cu succes!", cMain, cWhite, cMain, cWhite), -1)
+        sampAddChatMessage(string.format("%s>> %sScriptul %sHelper Help v1.2 %sa fost incarcat cu succes!", cMain, cWhite, cMain, cWhite), -1)
         sampAddChatMessage(string.format("%s>> %sFoloseste comanda %s/%s %ssau tasta %s[%s] %spentru meniu.", cMain, cWhite, cMain, iniData.settings.cmd, cWhite, cMain, activeKeysStr, cWhite), -1)
         sampAddChatMessage(string.format("%s>> %sDiscord Support: %sallecsei %s| Inspirat de la %sTupi & Madalin", cMain, cWhite, cMain, cWhite, cWhite), -1)        
     else
-        sampAddChatMessage(string.format("%s>> %sScript %sHelper Help v1.0a %shas been successfully loaded!", cMain, cWhite, cMain, cWhite), -1)
+        sampAddChatMessage(string.format("%s>> %sScript %sHelper Help v1.2 %shas been successfully loaded!", cMain, cWhite, cMain, cWhite), -1)
         sampAddChatMessage(string.format("%s>> %sUse command %s/%s %sor key %s[%s] %sfor the menu.", cMain, cWhite, cMain, iniData.settings.cmd, cWhite, cMain, activeKeysStr, cWhite), -1)
         sampAddChatMessage(string.format("%s>> %sDiscord Support: %sallecsei %s| Inspired by %sTupi & Madalin", cMain, cWhite, cMain, cWhite, cWhite), -1)        
     end
@@ -16250,6 +17158,7 @@ end
 
     while true do
         wait(0)
+        HH_UI.tick(WinState[0])
 
         local x = iniData.settings.hduty_x 
         local y = iniData.settings.hduty_y 
@@ -16267,7 +17176,8 @@ end
             renderFontDrawText(render_font, textADouaParte, x + offset, y, pulseGreen)
         end
 
-        if not sampIsChatInputActive() and not sampIsDialogActive() then
+        -- nu comuta meniul cand scrii in bara de cautare / in setari
+        if not sampIsChatInputActive() and not sampIsDialogActive() and not HH_UI.textInputActive() then
             local k2 = iniData.settings.key2
 
             if k2 > 0 and not HH_FA.binding and (os.clock() - (HH_FA.bindTime or 0)) > 0.3 and isKeyJustPressed(k2) then
