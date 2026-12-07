@@ -1,7 +1,7 @@
-script_name("Helper Help v1.2")
-script_author("[TLG] allecsei") 
+script_name("Helper Help v1.5")
+script_author("allecsei") 
 script_description("Inspirat dupa Tupi & Madalin") 
-script_version("v1.2")
+script_version("1.5")
 
 local WANT_FONT = true  -- fa-solid-900.ttf in resource\fonts (false daca scriptul nu foloseste Font Awesome)
 local WANT_FA6  = true  -- fAwesome6.lua in lib (false daca scriptul nu il foloseste)
@@ -238,8 +238,8 @@ local render_font
 local isHelperDuty = false
 local isFontScaleSet = false
 
-local footerText = "{FFFFFF}Created by {00ffff}[TLG]{aa3333}allecsei" 
-local headerText = "Helper Menu v1.2  |  [TLG] allecsei" 
+local footerText = "{FFFFFF}Created by {aa3333}allecsei" 
+local headerText = "Helper Menu" 
 
 -- [ TAB NAMES ] --
 local tabs = {
@@ -614,7 +614,11 @@ local iniData = inicfg.load({
         lang = 0, -- 0 = Romana, 1 = Engleza  
         greet_ro = "Salut!",
         greet_en = "Hi!",
-        modern_ui = true
+        modern_ui = true,
+        nav_pos = 1,
+        ses_mode = 1,   -- 1 reload, 2 zi, 3 saptamana, 4 luna, 5 personalizat
+        ses_start = 0,
+        ses_end = 0
     },
     points = {
         score = 0.0,
@@ -706,6 +710,7 @@ local function helperPointsIsLocalPlayer(name)
 end
 
 local function helperPointsAdd(amount, colorHex)
+    if HH_UI and HH_UI.onPoints then HH_UI.onPoints(amount) end
     helperPointsIni.main.score = helperPointsIni.main.score + amount
     helperPointsScoreBuf[0] = helperPointsIni.main.score
     helperPointsSave()
@@ -720,8 +725,39 @@ local function helperPointsAdd(amount, colorHex)
     end
 end
 
+-- mesajul lunar de la server: "...ai acumulat ... 276.2 total." -> Puncte = 276.2
+local function helperPointsSyncMonthly(cleanedText)
+    local isMonthly = cleanedText:find('cursul%s+acestei%s+luni%s+ai%s+acumulat')
+                   or cleanedText:find('[Ii]n%s+the%s+current%s+month%s+you%s+have%s+collected')
+    if not isMonthly then return false end
+    local raw = cleanedText:match('([%d%.,]+)%s+total%s*%.?%s*$')
+    if not raw then return false end
+    -- "1,234.5" sau "1.234,5" -> 1234.5
+    local num = raw
+    if num:find(',') and num:find('%.') then
+        if num:find(',') < num:find('%.') then num = num:gsub(',', '') else num = num:gsub('%.', ''):gsub(',', '.') end
+    else
+        num = num:gsub(',', '.')
+    end
+    local total = tonumber(num)
+    if not total then return false end
+    if math.abs(total - (helperPointsIni.main.score or 0)) > 0.0001 then
+        helperPointsIni.main.score = total
+        helperPointsScoreBuf[0] = total
+        helperPointsSave()
+        sampAddChatMessage(('[HelperPoints] {FFFFFF}%s {00FF00}%s'):format(
+            iniData.settings.lang == 0 and 'Puncte actualizate automat din raportul lunar:' or 'Points updated automatically from the monthly report:',
+            helperPointsFormat(total)), 0xFFD700)
+    end
+    return true
+end
+
 local function helperPointsHandleMessage(text)
     local cleanedText = helperPointsStripColors(text or '')
+
+    if helperPointsSyncMonthly(cleanedText) then
+        return
+    end
 
     local createdConversation = cleanedText:match('[Aa]%s+fost%s+creata%s+o%s+conversatie%s+cu%s+.+%.%s+Foloseste%s+/hl%s+%[text%]%s+pentru%s+a%s+vorbi%.')
                              or cleanedText:match('[Aa]%s+fost%s+creat[ăa]%s+o%s+conversa[tț]ie%s+cu%s+.+%.%s+Foloseste%s+/hl%s+%[text%]%s+pentru%s+a%s+vorbi%.')
@@ -5251,7 +5287,7 @@ function HH_SET.pill(label, active, size)
 end
 
 -- bara de progres desenata manual
-function HH_SET.progress(ratio, h, text)
+function HH_SET.progress(ratio, h, text, outline)
     local V2 = imgui.ImVec2
     local a = HH_UI and HH_UI.getAccent() or imgui.ImVec4(0.3, 0.8, 1, 1)
     local p = imgui.GetCursorScreenPos()
@@ -5264,7 +5300,14 @@ function HH_SET.progress(ratio, h, text)
     end
     if text then
         local ts = imgui.CalcTextSize(text)
-        dl:AddText(V2(p.x + (w - ts.x) * 0.5, p.y + (h - ts.y) * 0.5), U(1, 1, 1, 1), text)
+        local tp = V2(p.x + (w - ts.x) * 0.5, p.y + (h - ts.y) * 0.5)
+        if outline then   -- contur negru ca sa se citeasca peste bara colorata
+            local k = U(0, 0, 0, 1)
+            for ox = -1, 1 do for oy = -1, 1 do
+                if ox ~= 0 or oy ~= 0 then dl:AddText(V2(tp.x + ox, tp.y + oy), k, text) end
+            end end
+        end
+        dl:AddText(tp, U(1, 1, 1, 1), text)
     end
     imgui.Dummy(V2(w, h))
 end
@@ -5479,6 +5522,14 @@ function HH_SET.duty()
         imgui.SameLine()
         imgui_real.TextColored(on and imgui.ImVec4(0.3, 1, 0.45, 1) or imgui.ImVec4(1, 0.4, 0.4, 1), on and "ON" or "OFF")
         imgui.Spacing()
+        if HH_UI and HH_UI.dutyMoveBuf then
+            imgui.Checkbox(L("Muta textul cu mouse-ul", "Move the text with the mouse") .. "##hduty_move", HH_UI.dutyMoveBuf)
+            if HH_UI.dutyMoveBuf[0] then
+                imgui.TextDisabled(L("Trage textul cu click stanga (apare intr-un chenar), apoi debifeaza. Pozitia se salveaza automat.",
+                                     "Drag the text with left click (it shows in a frame), then untick. The position is saved automatically."))
+            end
+            imgui.Spacing()
+        end
         if HH_SET.ro() then
             HH_SET.row("Orizontala (X)", 130)
             if imgui.SliderFloat("##hduty_x", slider_hduty_x, 0.0, 2000.0, "%.1f") then
@@ -5580,6 +5631,21 @@ function HH_SET.ui()
             if (i - 1) % cols ~= 0 then imgui.SameLine() end
             if HH_SET.pill((HH_SET.ro() and s[1] or s[2]) .. "##style_" .. i, iniData.settings.style == i, imgui.ImVec2(w, 30)) then
                 iniData.settings.style = i
+                inicfg.save(iniData, directIni)
+            end
+        end
+    HH_SET.endCard()
+
+    HH_SET.beginCard("set_navpos", 0)
+        HH_SET.cardTitle("list", L("Pozitie meniu", "Menu position"),
+            L("Unde sa apara lista de tab-uri.", "Where the tab list is shown."))
+        local opts = { L("Deasupra", "Top"), L("Stanga", "Left"), L("Dreapta", "Right") }
+        local sp3 = imgui.GetStyle().ItemSpacing.x
+        local w3 = math.floor((imgui.GetContentRegionAvail().x - sp3 * 2) / 3)
+        for i, o in ipairs(opts) do
+            if i > 1 then imgui.SameLine() end
+            if HH_SET.pill(o .. "##navpos_" .. i, HH_UI.navPos() == i, imgui.ImVec2(w3, 30)) then
+                iniData.settings.nav_pos = i
                 inicfg.save(iniData, directIni)
             end
         end
@@ -5979,14 +6045,27 @@ function HH_UI.tick(menuOpen)
     local f = HH_UI.isGameFocused()
     if f ~= HH_UI.focused then
         HH_UI.focused = f
-        HH_UI.resetInput(f)
+        HH_UI.pendingReset = f      -- se aplica in cadrul imgui (nu din bucla principala)
     end
-    if not menuOpen then HH_UI.wasOpen = false end
+    if not menuOpen then
+        HH_UI.wasOpen = false
+        HH_UI.ioText, HH_UI.ioMouse = false, false
+    end
+end
+
+-- citit in fiecare cadru al meniului; bucla principala foloseste doar valorile salvate
+function HH_UI.frameIO()
+    if HH_UI.pendingReset ~= nil then
+        HH_UI.resetInput(HH_UI.pendingReset)
+        HH_UI.pendingReset = nil
+    end
+    local io = imgui_real.GetIO()
+    HH_UI.ioText = io.WantTextInput and true or false
+    HH_UI.ioMouse = io.WantCaptureMouse and true or false
 end
 
 function HH_UI.textInputActive()
-    local ok, r = pcall(function() return imgui_real.GetIO().WantTextInput end)
-    return ok and r or false
+    return WinState[0] and HH_UI.ioText or false
 end
 
 function HH_UI.toggleLang()
@@ -6381,6 +6460,8 @@ HH_UI.h2 = {
 function HH_UI.toChat(cmd)
     local hasArg = cmd:find("<") ~= nil
     local text = cmd:gsub("%s*<.->", "") .. (hasArg and " " or "")
+    -- comenzile cu punct sunt inregistrate ca "/.comanda"
+    if text:sub(1, 1) == "." then text = "/" .. text end
     HH_UI.closeMenu()
     lua_thread.create(function()
         wait(150)
@@ -6743,6 +6824,2072 @@ function HH_UI.crateCard(crate, opened)
     return pressed
 end
 
+-- =====================================================================
+-- [ HH v3 ] layout nou: header cu stare, meniu sus/stanga/dreapta,
+-- bara de stare jos, panou de start (Main) si comenzi clickabile
+-- =====================================================================
+HH_UI.SIDE_W = 200
+HH_UI.STATUS_H = 30
+HH_UI.TAB_DESC = {
+    { "Panou de start si comenzi rapide", "Start panel and quick commands" },
+    { "Joburi, salarii si skill-uri",     "Jobs, salaries and skills" },
+    { "Vehicule, preturi si detalii",     "Vehicles, prices and details" },
+    { "Cutii, preturi si drop-uri",       "Crates, prices and drops" },
+    { "Sistemele serverului",             "Server systems" },
+    { "Afaceri si locatii",               "Businesses and locations" },
+    { "Magazinul serverului",             "Server shop" },
+    { "Comenzi event si regulament",      "Event commands and rules" },
+    { "Optiunile scriptului",             "Script options" },
+}
+
+-- statistici pentru sesiunea curenta + perioada aleasa (zi / saptamana / luna / personalizat)
+HH_UI.session = { start = os.time(), points = 0, actions = 0 }
+HH_UI.plog = {}                -- { {timp, puncte}, ... } salvat in config\HelperPointsLog.txt
+HH_UI.plogFile = getWorkingDirectory() .. "\\config\\HelperPointsLog.txt"
+HH_UI.sesOff = 0               -- 0 = perioada curenta, -1 = precedenta ...
+HH_UI.sesOpen = false
+HH_UI.sesMsg = nil
+
+function HH_UI.plogLoad()
+    local f = io.open(HH_UI.plogFile, "r")
+    if not f then return end
+    local lim = os.time() - 400 * 86400
+    local keep, dropped = {}, false
+    for line in f:lines() do
+        local t, a = line:match("^(%d+)%s+([%-%d%.eE+]+)")
+        t, a = tonumber(t), tonumber(a)
+        if t and a then
+            if t >= lim then keep[#keep + 1] = { t, a } else dropped = true end
+        end
+    end
+    f:close()
+    HH_UI.plog = keep
+    if dropped then
+        local w = io.open(HH_UI.plogFile, "w")
+        if w then
+            for _, e in ipairs(keep) do w:write(("%d %.4f\n"):format(e[1], e[2])) end
+            w:close()
+        end
+    end
+end
+pcall(HH_UI.plogLoad)
+
+function HH_UI.onPoints(amount)
+    local a = tonumber(amount) or 0
+    HH_UI.session.points = HH_UI.session.points + a
+    HH_UI.session.actions = HH_UI.session.actions + 1
+    local t = os.time()
+    HH_UI.plog[#HH_UI.plog + 1] = { t, a }
+    HH_UI.sesCache = nil
+    pcall(function()
+        local f = io.open(HH_UI.plogFile, "a")
+        if f then f:write(("%d %.4f\n"):format(t, a)); f:close() end
+    end)
+end
+
+-- timp -> tabel {an, luna, zi, ora, min, sec}
+function HH_UI.sesParts(ts)
+    local d = os.date("*t", ts)
+    return { d.year, d.month, d.day, d.hour, d.min, d.sec }
+end
+
+-- inceputul saptamanii (luni 00:00:00) care contine ts
+function HH_UI.weekStart(ts)
+    local d = os.date("*t", ts)
+    local back = (d.wday + 5) % 7      -- wday: 1 = duminica, 2 = luni ...
+    return os.time({ year = d.year, month = d.month, day = d.day - back, hour = 0, min = 0, sec = 0 })
+end
+
+-- returneaza: inceput, sfarsit (sau nil), mod
+function HH_UI.sesRange()
+    local s = iniData.settings
+    local mode = tonumber(s.ses_mode) or 1
+    local off = HH_UI.sesOff
+    local d = os.date("*t")
+    if mode == 2 then        -- zi
+        local st = os.time({ year = d.year, month = d.month, day = d.day + off, hour = 0, min = 0, sec = 0 })
+        local x = os.date("*t", st)
+        return st, os.time({ year = x.year, month = x.month, day = x.day, hour = 23, min = 59, sec = 59 }), mode
+    elseif mode == 3 then    -- saptamana luni 00:00:00 -> duminica 23:59:59
+        local w = os.date("*t", HH_UI.weekStart(os.time()))
+        local st = os.time({ year = w.year, month = w.month, day = w.day + off * 7, hour = 0, min = 0, sec = 0 })
+        local x = os.date("*t", st)
+        return st, os.time({ year = x.year, month = x.month, day = x.day + 6, hour = 23, min = 59, sec = 59 }), mode
+    elseif mode == 4 then    -- luna
+        local st = os.time({ year = d.year, month = d.month + off, day = 1, hour = 0, min = 0, sec = 0 })
+        local x = os.date("*t", st)
+        return st, os.time({ year = x.year, month = x.month + 1, day = 0, hour = 23, min = 59, sec = 59 }), mode
+    elseif mode == 5 then    -- personalizat
+        local st, en = tonumber(s.ses_start), tonumber(s.ses_end)
+        if st and en and en > st then return st, en, mode end
+        local ws = HH_UI.weekStart(os.time())
+        return ws, ws + 7 * 86400 - 1, mode
+    end
+    return HH_UI.session.start, nil, 1
+end
+
+-- puncte / actiuni din perioada (cu cache) + defalcare pe zile
+function HH_UI.sesStats()
+    local st, en, mode = HH_UI.sesRange()
+    if mode == 1 then
+        return { points = HH_UI.session.points, actions = HH_UI.session.actions, st = st, mode = 1 }
+    end
+    local key = st .. ":" .. en .. ":" .. #HH_UI.plog
+    if HH_UI.sesCache and HH_UI.sesCache.key == key then return HH_UI.sesCache end
+    local r = { key = key, st = st, en = en, mode = mode, points = 0, actions = 0, days = {} }
+    -- zilele perioadei (max. 62, altfel fara defalcare)
+    local dayIdx = {}
+    local sd = os.date("*t", st)
+    for i = 0, 61 do
+        local ds = os.time({ year = sd.year, month = sd.month, day = sd.day + i, hour = 0, min = 0, sec = 0 })
+        if ds > en then break end
+        r.days[#r.days + 1] = { t = ds, points = 0, actions = 0 }
+        dayIdx[os.date("%Y%m%d", ds)] = #r.days
+    end
+    for _, e in ipairs(HH_UI.plog) do
+        if e[1] >= st and e[1] <= en then
+            r.points = r.points + e[2]
+            r.actions = r.actions + 1
+            local di = dayIdx[os.date("%Y%m%d", e[1])]
+            if di then
+                r.days[di].points = r.days[di].points + e[2]
+                r.days[di].actions = r.days[di].actions + 1
+            end
+        end
+    end
+    HH_UI.sesCache = r
+    return r
+end
+
+HH_UI.DAYS_RO = { "Duminica", "Luni", "Marti", "Miercuri", "Joi", "Vineri", "Sambata" }
+HH_UI.DAYS_EN = { "Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday" }
+
+function HH_UI.fmtDur(secs, withSec)
+    secs = math.max(0, math.floor(secs))
+    local d, h, m, s = math.floor(secs / 86400), math.floor(secs % 86400 / 3600), math.floor(secs % 3600 / 60), secs % 60
+    if withSec then
+        if d > 0 then return ("%dz %dh %02dm %02ds"):format(d, h, m, s) end
+        if h > 0 then return ("%dh %02dm %02ds"):format(h, m, s) end
+        if m > 0 then return ("%dm %02ds"):format(m, s) end
+        return ("%ds"):format(s)
+    end
+    if d > 0 then return ("%dz %dh %02dm"):format(d, h, m) end
+    if h > 0 then return ("%dh %02dm"):format(h, m) end
+    return ("%dm"):format(m)
+end
+
+-- textul scurt afisat pe card
+function HH_UI.sesLabel(r, isRO)
+    if r.mode == 1 then
+        return (isRO and "de la reload, " or "since reload, ") .. HH_UI.fmtDur(os.time() - r.st)
+    end
+    local f = (r.mode == 2) and "%d.%m.%Y" or "%d.%m"
+    return os.date(f, r.st) .. ((r.mode == 2) and "" or (" - " .. os.date("%d.%m", r.en)))
+end
+
+-- numele perioadei, ex. "saptamana asta"
+function HH_UI.sesName(r, isRO)
+    local cur = HH_UI.sesOff == 0
+    if r.mode == 1 then return isRO and "de la reload" or "since reload"
+    elseif r.mode == 2 then return cur and (isRO and "azi" or "today") or (isRO and "in ziua aleasa" or "on the chosen day")
+    elseif r.mode == 3 then return cur and (isRO and "saptamana asta" or "this week") or (isRO and "in saptamana aleasa" or "in the chosen week")
+    elseif r.mode == 4 then return cur and (isRO and "luna asta" or "this month") or (isRO and "in luna aleasa" or "in the chosen month")
+    end
+    return isRO and "in perioada aleasa" or "in the chosen period"
+end
+
+-- campurile tip unixtimestamp.com: An / Luna / Zi / Ora (24h) / Minute / Secunde
+HH_UI.sesBuf = { s = {}, e = {} }
+function HH_UI.sesFill(which, ts)
+    local p = HH_UI.sesParts(ts)
+    for i = 1, 6 do
+        if not HH_UI.sesBuf[which][i] then HH_UI.sesBuf[which][i] = imgui.new.int(p[i]) else HH_UI.sesBuf[which][i][0] = p[i] end
+    end
+end
+do
+    local ws = HH_UI.weekStart(os.time())
+    HH_UI.sesFill("s", tonumber(iniData.settings.ses_start) or ws)
+    HH_UI.sesFill("e", tonumber(iniData.settings.ses_end) or (ws + 7 * 86400 - 1))
+end
+
+function HH_UI.sesRead(which)
+    local b = HH_UI.sesBuf[which]
+    local y, mo, d, h, mi, s = b[1][0], b[2][0], b[3][0], b[4][0], b[5][0], b[6][0]
+    if y < 2000 or y > 2100 or mo < 1 or mo > 12 or d < 1 or d > 31 or h < 0 or h > 23 or mi < 0 or mi > 59 or s < 0 or s > 59 then
+        return nil
+    end
+    local ts = os.time({ year = y, month = mo, day = d, hour = h, min = mi, sec = s })
+    local back = os.date("*t", ts)
+    if back.day ~= d or back.month ~= mo then return nil end   -- ex. 31.02
+    return ts
+end
+
+function HH_UI.sesDateRow(which, label, isRO)
+    local V2 = imgui.ImVec2
+    local names = isRO and { "An", "Luna", "Zi", "Ora (24h)", "Minute", "Secunde" }
+                        or { "Year", "Month", "Day", "Hour (24h)", "Minutes", "Seconds" }
+    local sp = imgui.GetStyle().ItemSpacing.x
+    imgui.Text(label)
+    local fw = math.floor((imgui.GetContentRegionAvail().x - sp * 5) / 6)
+    for i = 1, 6 do
+        if i > 1 then imgui.SameLine() end
+        imgui.BeginGroup()
+            imgui.TextDisabled(names[i])
+            imgui.PushItemWidth(fw)
+            imgui.InputInt("##ses_" .. which .. i, HH_UI.sesBuf[which][i], 0, 0)
+            imgui.PopItemWidth()
+        imgui.EndGroup()
+    end
+end
+
+function HH_UI.sesSetMode(mode)
+    iniData.settings.ses_mode = mode
+    HH_UI.sesOff = 0
+    HH_UI.sesCache = nil
+    HH_UI.sesMsg = nil
+    inicfg.save(iniData, directIni)
+end
+
+-- panoul complet (se deschide din cardul "Sesiunea curenta")
+function HH_UI.renderSesPanel(isRO)
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local L = function(ro, en) return isRO and ro or en end
+    local a = HH_UI.getAccent()
+    local mode = tonumber(iniData.settings.ses_mode) or 1
+
+    HH_SET.beginCard("ses_panel", 0)
+        HH_SET.cardTitle("calday", L("Perioada pentru Sesiunea curenta", "Period for Current session"),
+            L("Alege intervalul pentru care vezi punctele facute. Saptamana incepe luni 00:00:00 si se termina duminica 23:59:59.",
+              "Pick the interval for the points shown. The week starts Monday 00:00:00 and ends Sunday 23:59:59."))
+
+        local modes = { L("De la reload", "Since reload"), L("Zi", "Day"), L("Saptamana (L - D)", "Week (Mon - Sun)"),
+                        L("Luna", "Month"), L("Personalizat", "Custom") }
+        for i = 1, #modes do
+            if i > 1 then imgui.SameLine() end
+            if HH_SET.pill(modes[i] .. "##ses_mode" .. i, mode == i) then HH_UI.sesSetMode(i); mode = i end
+        end
+        imgui.Spacing()
+
+        if mode >= 2 and mode <= 4 then
+            if imgui.Button("<##ses_prev", V2(30, 0)) then HH_UI.sesOff = HH_UI.sesOff - 1 end
+            imgui.SameLine()
+            if imgui.Button(">##ses_next", V2(30, 0)) and HH_UI.sesOff < 0 then HH_UI.sesOff = HH_UI.sesOff + 1 end
+            imgui.SameLine()
+            if HH_UI.sesOff ~= 0 then
+                if HH_SET.pill(L("Curenta", "Current") .. "##ses_cur", false) then HH_UI.sesOff = 0 end
+                imgui.SameLine()
+            end
+        elseif mode == 5 then
+            HH_UI.sesDateRow("s", L("Inceput", "Start"), isRO)
+            imgui.Spacing()
+            HH_UI.sesDateRow("e", L("Sfarsit", "End"), isRO)
+            imgui.Spacing()
+            if HH_SET.pill(imgui.pre("check") .. L("Aplica", "Apply") .. "##ses_apply", true, V2(110, 0)) then
+                local st, en = HH_UI.sesRead("s"), HH_UI.sesRead("e")
+                if not st or not en then
+                    HH_UI.sesMsg = { false, L("Data nu e valida (verifica ziua / luna / ora).", "Invalid date (check day / month / hour).") }
+                elseif en <= st then
+                    HH_UI.sesMsg = { false, L("Sfarsitul trebuie sa fie dupa inceput.", "End must be after start.") }
+                else
+                    iniData.settings.ses_start, iniData.settings.ses_end = st, en
+                    inicfg.save(iniData, directIni)
+                    HH_UI.sesCache = nil
+                    HH_UI.sesMsg = { true, L("Perioada a fost salvata.", "Period saved.") }
+                end
+            end
+            imgui.SameLine()
+            if HH_SET.pill(L("Saptamana asta", "This week") .. "##ses_fw", false) then
+                local ws = HH_UI.weekStart(os.time())
+                HH_UI.sesFill("s", ws)
+                local x = os.date("*t", ws)
+                HH_UI.sesFill("e", os.time({ year = x.year, month = x.month, day = x.day + 6, hour = 23, min = 59, sec = 59 }))
+            end
+            imgui.SameLine()
+            if HH_SET.pill(L("Azi", "Today") .. "##ses_fd", false) then
+                local d = os.date("*t")
+                HH_UI.sesFill("s", os.time({ year = d.year, month = d.month, day = d.day, hour = 0, min = 0, sec = 0 }))
+                HH_UI.sesFill("e", os.time({ year = d.year, month = d.month, day = d.day, hour = 23, min = 59, sec = 59 }))
+            end
+            imgui.SameLine()
+            if HH_SET.pill(L("Sfarsit = acum", "End = now") .. "##ses_fn", false) then HH_UI.sesFill("e", os.time()) end
+            if HH_UI.sesMsg then
+                imgui_real.TextColored(HH_UI.sesMsg[1] and V4(0.3, 0.95, 0.45, 1) or V4(1, 0.4, 0.4, 1), HH_UI.sesMsg[2])
+            end
+        end
+
+        local r = HH_UI.sesStats()
+        if mode == 1 then
+            imgui.TextDisabled(L("Numara punctele de la ultimul reload al scriptului (CTRL + R).",
+                                 "Counts points since the last script reload (CTRL + R)."))
+            imgui_real.TextColored(V4(a.x, a.y, a.z, 1), ("+%s %s  |  %d %s  |  %s"):format(helperPointsFormat(r.points),
+                L("puncte", "points"), r.actions, L("actiuni", "actions"), HH_UI.fmtDur(os.time() - r.st, true)))
+        else
+            local now = os.time()
+            imgui_real.TextColored(V4(a.x, a.y, a.z, 1), os.date("%d.%m.%Y %H:%M:%S", r.st) .. "   ->   " .. os.date("%d.%m.%Y %H:%M:%S", r.en))
+            local stTxt
+            if now < r.st then stTxt = L("Incepe in ", "Starts in ") .. HH_UI.fmtDur(r.st - now, true)
+            elseif now <= r.en then stTxt = L("Se termina in ", "Ends in ") .. HH_UI.fmtDur(r.en - now, true)
+            else stTxt = L("Perioada s-a incheiat", "Period ended") end
+            imgui.TextDisabled(stTxt)
+            imgui.Spacing()
+
+            -- total
+            local ndays = math.max(1, #r.days)
+            imgui.SetWindowFontScale(1.35)
+            imgui.Text(L("Ai facut ", "You made "))
+            imgui.SameLine(0, 0)
+            imgui_real.TextColored(V4(1.0, 0.82, 0.25, 1), helperPointsFormat(r.points) .. L(" puncte", " points"))
+            imgui.SameLine(0, 0)
+            imgui.Text(" " .. HH_UI.sesName(r, isRO))
+            imgui.SetWindowFontScale(1.0)
+            local hm = helperPointsIni.main
+            imgui.TextDisabled(("%d %s  |  %s %s %s  |  %s %s / %s"):format(r.actions, L("actiuni (de cate ori ai primit puncte)", "actions (times you got points)"),
+                L("media", "average"), helperPointsFormat(math.floor(r.points / ndays * 10 + 0.5) / 10), L("puncte / zi", "points / day"),
+                L("Total Helper Points:", "Total Helper Points:"), helperPointsFormat(hm.score), helperPointsFormat(hm.goal)))
+
+            -- defalcare pe zile
+            if #r.days > 0 and #r.days <= 62 then
+                imgui.Spacing()
+                local mx = 0
+                for _, dd in ipairs(r.days) do if dd.points > mx then mx = dd.points end end
+                local names = isRO and HH_UI.DAYS_RO or HH_UI.DAYS_EN
+                local today = os.date("%Y%m%d")
+                for _, dd in ipairs(r.days) do
+                    local wd = os.date("*t", dd.t).wday
+                    local isToday = os.date("%Y%m%d", dd.t) == today
+                    local lbl = ("%s %s"):format(names[wd]:sub(1, 3), os.date("%d.%m", dd.t))
+                    if isToday then imgui_real.TextColored(V4(a.x, a.y, a.z, 1), lbl) else imgui.Text(lbl) end
+                    imgui.SameLine(120)
+                    HH_SET.progress(mx > 0 and dd.points / mx or 0, 16,
+                        dd.actions > 0 and ("%s %s  |  %d %s"):format(helperPointsFormat(dd.points), L("puncte", "points"), dd.actions, L("actiuni", "actions")) or L("0 puncte", "0 points"), true)
+                end
+            end
+        end
+    HH_SET.endCard()
+end
+
+function HH_UI.navPos()
+    local p = tonumber(iniData.settings.nav_pos) or 1
+    if p < 1 or p > 3 then p = 1 end
+    return p
+end
+
+-- pastila desenata (fara click): text + culoare
+function HH_UI.pillAt(x, y, text, col, h)
+    local V2 = imgui.ImVec2
+    local dl = imgui.GetWindowDrawList()
+    local ts = imgui.CalcTextSize(text)
+    local w = ts.x + 22
+    dl:AddRectFilled(V2(x, y), V2(x + w, y + h), HH_UI.u32(col.x, col.y, col.z, 0.16), h * 0.5)
+    dl:AddRect(V2(x, y), V2(x + w, y + h), HH_UI.u32(col.x, col.y, col.z, 0.60), h * 0.5, 15, 1.0)
+    dl:AddText(V2(x + 11, y + (h - ts.y) * 0.5), HH_UI.u32(col.x, col.y, col.z, 1.0), text)
+    return w
+end
+
+-- ---------- header v3 ----------
+function HH_UI.v3Header(title, isRO)
+    HH_UI.prettyStop()
+    HH_UI.fullOpen, HH_UI.fullChild = false, false
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local dl = imgui.GetWindowDrawList()
+    local wp = imgui.GetWindowPos()
+    local ww = imgui.GetWindowWidth()
+    local st = imgui.GetStyle()
+    local pad = st.WindowPadding
+    local a = HH_UI.getAccent()
+    local fs = imgui.GetFontSize()
+    local H = math.max(54, fs * 2 + 22)
+
+    local x0, y0 = wp.x + pad.x, wp.y + pad.y
+    local x1, y1 = wp.x + ww - pad.x, y0 + H
+    dl:AddRectFilled(V2(x0, y0), V2(x1, y1), HH_UI.u32(a.x, a.y, a.z, 0.10), st.FrameRounding)
+    pcall(function()
+        local cL, cR = HH_UI.u32(a.x, a.y, a.z, 0.22), HH_UI.u32(a.x, a.y, a.z, 0.0)
+        dl:AddRectFilledMultiColor(V2(x0 + 8, y0 + 2), V2(x0 + (x1 - x0) * 0.55, y1 - 2), cL, cR, cR, cL)
+    end)
+
+    -- logo: patrat cu iconita
+    local s = H - 16
+    local lx, ly = x0 + 10, y0 + 8
+    dl:AddRectFilled(V2(lx, ly), V2(lx + s, ly + s), HH_UI.u32(a.x, a.y, a.z, 0.95), 9)
+    local ic = imgui.ico("lifering")
+    if ic ~= "" then dl:AddText(V2(lx + (s - fs) * 0.5, ly + (s - fs) * 0.5), HH_UI.u32(0, 0, 0, 0.85), ic) end
+
+    local t = st.Colors[imgui.Col.Text]
+    local tx = lx + s + 12
+    local ty = y0 + (H - fs * 2 - 3) * 0.5
+    dl:AddText(V2(tx, ty), HH_UI.u32(t.x, t.y, t.z, 1.0), title)
+    dl:AddText(V2(tx + 1, ty), HH_UI.u32(t.x, t.y, t.z, 1.0), title)   -- bold
+    local tw = imgui.CalcTextSize(title).x + 1
+    HH_UI.pillAt(tx + tw + 10, ty - 1, "v1.5", a, fs + 4)
+    dl:AddText(V2(tx, ty + fs + 3), HH_UI.u32(t.x, t.y, t.z, 0.55),
+        isRO and "by allecsei  -  Ctrl+F pentru cautare" or "by allecsei  -  Ctrl+F to search")
+
+    -- dreapta: inchidere, limba, puncte, duty
+    local bh = 28
+    local by = (y0 - wp.y) + (H - bh) * 0.5
+    local closeX = ww - pad.x - 10 - bh
+    local langW = 46
+    imgui.SetCursorPos(V2(closeX - langW - 6, by))
+    imgui.PushStyleColor(imgui.Col.Button, V4(a.x, a.y, a.z, 0.18))
+    imgui.PushStyleColor(imgui.Col.ButtonHovered, V4(a.x, a.y, a.z, 0.35))
+    imgui.PushStyleColor(imgui.Col.ButtonActive, V4(a.x, a.y, a.z, 0.55))
+    imgui.PushStyleColor(imgui.Col.Text, V4(1, 1, 1, 1))
+    if imgui.Button((isRO and "RO" or "EN") .. "##hh_lang", V2(langW, bh)) then HH_UI.toggleLang() end
+    imgui.PopStyleColor(4)
+    if imgui.IsItemHovered(0) then imgui.SetTooltip("Romana / English") end
+
+    imgui.SetCursorPos(V2(closeX, by))
+    imgui.PushStyleColor(imgui.Col.Button, V4(0, 0, 0, 0))
+    imgui.PushStyleColor(imgui.Col.ButtonHovered, V4(0.85, 0.20, 0.20, 0.85))
+    imgui.PushStyleColor(imgui.Col.ButtonActive, V4(1.00, 0.25, 0.25, 1.00))
+    imgui.PushStyleColor(imgui.Col.Text, V4(1, 1, 1, 1))
+    local x = imgui.ico("times"); if x == "" then x = "X" end
+    if imgui.Button(x .. "##hh_close", V2(bh, bh)) then HH_UI.closeMenu() end
+    imgui.PopStyleColor(4)
+
+    -- pastilele de stare (de la dreapta la stanga)
+    local ph = fs + 10
+    local py = y0 + (H - ph) * 0.5
+    local m = helperPointsIni.main
+    local ptsTxt = imgui.pre("star") .. helperPointsFormat(m.score) .. " / " .. helperPointsFormat(m.goal)
+    local dutyOn = isHelperDuty
+    local dutyTxt = "Duty " .. (dutyOn and "ON" or "OFF")
+    local rightEdge = wp.x + closeX - langW - 16
+    local wPts = imgui.CalcTextSize(ptsTxt).x + 22
+    HH_UI.pillAt(rightEdge - wPts, py, ptsTxt, V4(1.0, 0.82, 0.25, 1), ph)
+    local wDuty = imgui.CalcTextSize(dutyTxt).x + 22
+    HH_UI.pillAt(rightEdge - wPts - 8 - wDuty, py, dutyTxt,
+        dutyOn and V4(0.30, 0.95, 0.45, 1) or V4(1.0, 0.40, 0.40, 1), ph)
+
+    imgui.SetCursorPosY((y1 - wp.y) + 8)
+end
+
+-- ---------- meniu orizontal (sus) ----------
+function HH_UI.topNav(tabs, active)
+    local V2 = imgui.ImVec2
+    local clicked
+    local st = imgui.GetStyle()
+    local a = HH_UI.getAccent()
+    local fs = imgui.GetFontSize()
+    local h = fs + 22
+    local availW = imgui.GetContentRegionAvail().x
+    local n = #tabs
+    local gap = 4
+    local w = math.floor((availW - gap * (n - 1)) / n)
+    local t = st.Colors[imgui.Col.Text]
+    for i, name in ipairs(tabs) do
+        if i > 1 then imgui.SameLine(0, gap) end
+        local p = imgui.GetCursorScreenPos()
+        if imgui.InvisibleButton("##topnav_" .. i, V2(math.max(w, 1), h)) then clicked = i end
+        local hov = imgui.IsItemHovered(0)
+        local id = "topnav" .. i
+        local s = HH_UI.anim[id] or 0
+        local target = (active == i) and 1 or (hov and 0.5 or 0)
+        s = s + (target - s) * math.min(1, imgui.GetIO().DeltaTime * 14)
+        HH_UI.anim[id] = s
+        local dl = imgui.GetWindowDrawList()
+        dl:AddRectFilled(p, V2(p.x + w, p.y + h), HH_UI.u32(a.x, a.y, a.z, 0.06 + 0.18 * s), st.FrameRounding)
+        if active == i then
+            dl:AddRectFilled(V2(p.x + 10, p.y + h - 3), V2(p.x + w - 10, p.y + h), HH_UI.u32(a.x, a.y, a.z, 1), 2)
+        end
+        local icon = imgui.tabIcon(i)
+        local iw = (icon ~= "") and (fs + 6) or 0
+        local label = name
+        local lw = imgui.CalcTextSize(label).x
+        if iw + lw > w - 10 then iw, icon = 0, "" end -- prea ingust: doar text
+        local cx = p.x + (w - iw - lw) * 0.5
+        local cy = p.y + (h - fs) * 0.5
+        local k = (active == i) and 1.0 or (0.70 + 0.30 * s)
+        if icon ~= "" then
+            dl:AddText(V2(cx, cy), (active == i) and HH_UI.u32(a.x, a.y, a.z, 1) or HH_UI.u32(t.x, t.y, t.z, k), icon)
+        end
+        dl:AddText(V2(cx + iw, cy), HH_UI.u32(t.x, t.y, t.z, k), label)
+        if hov then imgui.SetTooltip(HH_UI.TAB_DESC[i] and (iniData.settings.lang == 0 and HH_UI.TAB_DESC[i][1] or HH_UI.TAB_DESC[i][2]) or name) end
+    end
+    imgui.Spacing()
+    return clicked
+end
+
+-- ---------- meniu vertical (stanga / dreapta) ----------
+function HH_UI.sideNav(tabs, active, isRO)
+    local clicked
+    imgui.BeginChild("SideNav", imgui.ImVec2(HH_UI.SIDE_W, -HH_UI.STATUS_H), true)
+        imgui.TextDisabled(isRO and "MENIU" or "MENU")
+        imgui.Spacing()
+        for i, name in ipairs(tabs) do
+            if imgui.hhNavItem("##tab_" .. i, imgui.tabIcon(i), name, active == i, 36) then clicked = i end
+        end
+    imgui.EndChild()
+    return clicked
+end
+
+-- ---------- bara de stare (jos) ----------
+function HH_UI.statusBar(tabs, active, isRO)
+    local m = helperPointsIni.main
+    local k = getKeyNameById(iniData.settings.key2)
+    local a = HH_UI.getAccent()
+    imgui.SetCursorPosY(imgui.GetCursorPosY() + 2)
+    imgui_real.TextColored(imgui.ImVec4(a.x, a.y, a.z, 1), imgui.ico("user"))
+    imgui.SameLine()
+    imgui.TextDisabled("allecsei")
+    imgui.SameLine(0, 18)
+    imgui.TextDisabled("/" .. tostring(iniData.settings.cmd) .. "  |  " .. k .. "  |  Ctrl+F")
+    local right = (isRO and "Tab: " or "Tab: ") .. tostring(tabs[active] or "") ..
+                  "   |   Helper Points: " .. helperPointsFormat(m.score) .. " / " .. helperPointsFormat(m.goal) ..
+                  "   |   Duty: " .. (isHelperDuty and "ON" or "OFF")
+    local rw = imgui.CalcTextSize(right).x
+    imgui.SameLine(imgui.GetWindowWidth() - rw - imgui.GetStyle().WindowPadding.x - 4)
+    imgui.TextDisabled(right)
+end
+
+-- dupa continut: meniu in dreapta (daca e ales) + bara de stare
+function HH_UI.afterContent(tabs, active)
+    HH_UI.prettyStop()
+    local isRO = (iniData.settings.lang == 0)
+    local clicked
+    if HH_UI.navPos() == 3 then
+        imgui.SameLine()
+        clicked = HH_UI.sideNav(tabs, active, isRO)
+    end
+    HH_UI.statusBar(tabs, active, isRO)
+    return clicked
+end
+
+-- ---------- rand de comanda (Main) ----------
+function HH_UI.cmdRow(cmd, desc)
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local a = HH_UI.getAccent()
+    -- "/anredcrate / .redcrate" -> {"/anredcrate", ".redcrate"}
+    local fixed = {}
+    for p in (cmd .. " "):gmatch("(%S+)%s") do if p ~= "/" then fixed[#fixed + 1] = p end end
+    local parts = fixed
+
+    HH_UI.cmdRowN = (HH_UI.cmdRowN or 0) + 1
+    imgui.BeginChild("CmdRow_" .. HH_UI.cmdRowN, V2(-1, 40), true)
+        imgui.SetCursorPosY((40 - imgui.GetFontSize()) * 0.5 - 1)
+        imgui.Text(desc)
+        local fp = imgui.GetStyle().FramePadding.x
+        local total = 0
+        for _, p in ipairs(parts) do total = total + imgui.CalcTextSize(p).x + fp * 2 + 6 end
+        imgui.SameLine(math.max(imgui.GetWindowWidth() - total - 10, imgui.CalcTextSize(desc).x + 30))
+        imgui.SetCursorPosY(7)
+        for i, p in ipairs(parts) do
+            if i > 1 then imgui.SameLine(0, 6) end
+            local isAn = p:sub(1, 1) == "/"
+            local c = isAn and a or V4(0.70, 0.72, 0.78, 1)
+            imgui.PushStyleColor(imgui.Col.Button, V4(c.x, c.y, c.z, 0.16))
+            imgui.PushStyleColor(imgui.Col.ButtonHovered, V4(c.x, c.y, c.z, 0.35))
+            imgui.PushStyleColor(imgui.Col.ButtonActive, V4(c.x, c.y, c.z, 0.55))
+            imgui.PushStyleColor(imgui.Col.Text, V4(math.min(c.x + 0.25, 1), math.min(c.y + 0.25, 1), math.min(c.z + 0.25, 1), 1))
+            if imgui.Button(p .. "##cr" .. i) then HH_UI.toChat(p) end
+            imgui.PopStyleColor(4)
+            if imgui.IsItemHovered(0) then
+                imgui.SetTooltip(iniData.settings.lang == 0
+                    and (isAn and "Anunt pentru jucator - click = pune in chat" or "Info doar pentru tine - click = pune in chat")
+                    or  (isAn and "Announcement for player - click = put in chat" or "Info only for you - click = put in chat"))
+            end
+        end
+    imgui.EndChild()
+end
+
+-- ---------- panou de start (tab Main) ----------
+function HH_UI.statCard(id, w, icon, col, title, value, sub, extra, titleBtn)
+    local V4 = imgui.ImVec4
+    imgui.BeginChild(id, imgui.ImVec2(w, 96), true)
+        imgui_real.TextColored(col, imgui.ico(icon))
+        imgui.SameLine()
+        imgui.TextDisabled(title)
+        if titleBtn then titleBtn() end
+        imgui.SetWindowFontScale(1.45)
+        imgui_real.TextColored(V4(col.x, col.y, col.z, 1), value)
+        imgui.SetWindowFontScale(1.0)
+        if extra then extra() elseif sub then imgui.TextDisabled(sub) end
+    imgui.EndChild()
+end
+
+function HH_UI.renderDashboard(tabs, isRO)
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local a = HH_UI.getAccent()
+    local clicked
+    local sp = imgui.GetStyle().ItemSpacing.x
+    HH_UI.cmdRowN = 0
+
+    -- salut
+    local okn, nick = pcall(function()
+        local _, id = sampGetPlayerIdByCharHandle(PLAYER_PED)
+        return sampGetPlayerNickname(id)
+    end)
+    imgui.SetWindowFontScale(1.3)
+    imgui.Text((isRO and "Salut, " or "Hello, ") .. ((okn and nick) or "Helper") .. "!")
+    imgui.SetWindowFontScale(1.0)
+    imgui.TextDisabled(os.date("%d.%m.%Y  -  %H:%M") .. "   |   " ..
+        (isRO and "Alege o sectiune sau foloseste cautarea de sus." or "Pick a section or use the search above."))
+    imgui.Spacing()
+
+    -- 3 carduri de stare
+    local w3 = math.floor((imgui.GetContentRegionAvail().x - sp * 2) / 3)
+    local on = isHelperDuty
+    HH_UI.statCard("dash_duty", w3, "shield", on and V4(0.30, 0.95, 0.45, 1) or V4(1, 0.4, 0.4, 1),
+        "Helper Duty", on and "ON" or "OFF",
+        on and (isRO and "Esti la datorie." or "You are on duty.") or (isRO and "Nu esti la datorie." or "You are off duty."))
+    imgui.SameLine()
+    local m = helperPointsIni.main
+    HH_UI.statCard("dash_points", w3, "star", V4(1.0, 0.82, 0.25, 1), "Helper Points",
+        helperPointsFormat(m.score) .. " / " .. helperPointsFormat(m.goal), nil, function()
+            local r = m.goal > 0 and (m.score / m.goal) or 0
+            HH_SET.progress(r, 10, nil)
+        end)
+    imgui.SameLine()
+    local ses = HH_UI.sesStats()
+    HH_UI.statCard("dash_session", 0, "clock", V4(a.x, a.y, a.z, 1), isRO and "Sesiunea curenta" or "Current session",
+        helperPointsFormat(ses.points) .. (isRO and " puncte" or " points"),
+        (function()
+            local n = HH_UI.sesName(ses, isRO)
+            n = n:sub(1, 1):upper() .. n:sub(2)
+            if ses.mode == 1 then return n .. "  |  " .. ses.actions .. (isRO and " actiuni" or " actions") end
+            return n .. " (" .. HH_UI.sesLabel(ses, isRO) .. ")  |  " .. ses.actions .. (isRO and " actiuni" or " actions")
+        end)(), nil, function()
+            local bw = imgui.CalcTextSize(imgui.ico("cog") ~= "" and imgui.ico("cog") or "...").x + 14
+            imgui.SameLine(math.max(imgui.GetWindowWidth() - bw - 10, 0))
+            local open = HH_UI.sesOpen
+            if HH_SET.pill((imgui.ico("cog") ~= "" and imgui.ico("cog") or "...") .. "##ses_toggle", open, imgui.ImVec2(bw, 0)) then
+                HH_UI.sesOpen = not open
+            end
+            if imgui.IsItemHovered(0) then imgui.SetTooltip(isRO and "Seteaza perioada (zi / saptamana / luna / personalizat)" or "Set the period (day / week / month / custom)") end
+        end)
+    if HH_UI.sesOpen then HH_UI.renderSesPanel(isRO) end
+
+    -- acces rapid: tile-uri pentru celelalte tab-uri
+    HH_UI.h2Section("cubes", isRO and "Acces rapid" or "Quick access")
+    local cols = 4
+    local tw = math.floor((imgui.GetContentRegionAvail().x - sp * (cols - 1)) / cols)
+    local th = 62
+    local fs = imgui.GetFontSize()
+    local t = imgui.GetStyle().Colors[imgui.Col.Text]
+    local n = 0
+    for i = 2, #tabs do
+        if n % cols ~= 0 then imgui.SameLine() end
+        n = n + 1
+        local p = imgui.GetCursorScreenPos()
+        if imgui.InvisibleButton("##dash_tile_" .. i, V2(tw, th)) then clicked = i end
+        local hov = imgui.IsItemHovered(0)
+        local dl = imgui.GetWindowDrawList()
+        local rnd = math.max(imgui.GetStyle().FrameRounding, 6)
+        dl:AddRectFilled(p, V2(p.x + tw, p.y + th), HH_UI.u32(a.x, a.y, a.z, hov and 0.20 or 0.08), rnd)
+        dl:AddRect(p, V2(p.x + tw, p.y + th), HH_UI.u32(a.x, a.y, a.z, hov and 0.70 or 0.22), rnd, 15, 1.0)
+        local ic = imgui.tabIcon(i)
+        local ix = p.x + 14
+        if ic ~= "" then
+            dl:AddRectFilled(V2(ix, p.y + (th - 34) * 0.5), V2(ix + 34, p.y + (th + 34) * 0.5), HH_UI.u32(a.x, a.y, a.z, 0.25), 8)
+            dl:AddText(V2(ix + (34 - fs) * 0.5, p.y + (th - fs) * 0.5), HH_UI.u32(a.x, a.y, a.z, 1), ic)
+            ix = ix + 46
+        end
+        dl:AddText(V2(ix, p.y + th * 0.5 - fs - 1), HH_UI.u32(t.x, t.y, t.z, 1), tabs[i])
+        local d = HH_UI.TAB_DESC[i]
+        if d then dl:AddText(V2(ix, p.y + th * 0.5 + 2), HH_UI.u32(t.x, t.y, t.z, 0.50), isRO and d[1] or d[2]) end
+    end
+
+    -- titlul ghidului de comenzi
+    HH_UI.h2Section("terminal", isRO and "Ghid comenzi rapide" or "Quick command guide")
+    imgui.TextDisabled(isRO and "Click pe o comanda ca s-o pui in chat. /an... = anunt pentru jucator, .xxx = info doar pentru tine."
+                            or "Click a command to put it in chat. /an... = announcement for the player, .xxx = info only for you.")
+    imgui.Spacing()
+    return clicked
+end
+
+
+-- =====================================================================
+-- [ JOBS v3 ] acelasi aspect pentru toate cele 24 de joburi:
+-- antet, 4 cifre importante, castiguri cu bare, curse pana la skill maxim,
+-- vehicule pe skill, informatii cheie si, la final, toate detaliile originale.
+-- =====================================================================
+HH_UI.jobFns = {
+    renderQuarryDetails, renderLumberjackDetails, renderMinerDetails, renderGarbageDetails,
+    renderBusDriverDetails, renderFishermanDetails, renderTruckerDetails, renderFarmerDetails,
+    renderChemistDetails, renderDetectiveDetails, renderTransporterDetails, renderDrugsDealerDetails,
+    renderCarJackerDetails, renderMecanicDetails, renderArmsDealerDetails, renderArcheologistDetails,
+    renderElectricianDetails, renderLawyerDetails, renderPocketThiefDetails, renderCraftsmanDetails,
+    renderHunterDetails, renderFirefighterDetails, renderDailyJobDetails, renderJobClashDetails,
+}
+
+-- text sigur pentru functiile imgui care formateaza (procentele)
+function HH_UI.safe(s) return (tostring(s):gsub("%%", "%%%%")) end
+
+-- 1234567 -> "1.234.567"
+function HH_UI.num(n)
+    local s = tostring(math.floor((tonumber(n) or 0) + 0.5))
+    local out = s:reverse():gsub("(%d%d%d)", "%1."):reverse()
+    return (out:gsub("^%.", ""))
+end
+
+-- un rand: eticheta | bara | valoare (desenat, fara formatare)
+function HH_UI.barRow(label, ratio, valueText, col, w)
+    local V2 = imgui.ImVec2
+    local dl = imgui.GetWindowDrawList()
+    local p = imgui.GetCursorScreenPos()
+    local fs = imgui.GetFontSize()
+    local h = fs + 12
+    local t = imgui.GetStyle().Colors[imgui.Col.Text]
+    local labelW = math.floor(w * 0.36)
+    local valW = math.max(imgui.CalcTextSize(valueText).x + 10, math.floor(w * 0.22))
+    local barW = math.max(30, w - labelW - valW - 16)
+    if HH_UI.rowAlt then
+        dl:AddRectFilled(V2(p.x - 4, p.y), V2(p.x + w + 4, p.y + h), HH_UI.u32(1, 1, 1, 0.035), 4)
+    end
+    HH_UI.rowAlt = not HH_UI.rowAlt
+    local ty = p.y + (h - fs) * 0.5
+    dl:AddText(V2(p.x + 6, ty), HH_UI.u32(t.x, t.y, t.z, 0.92), label)
+    local bx, by, bh = p.x + labelW, p.y + (h - 9) * 0.5, 9
+    dl:AddRectFilled(V2(bx, by), V2(bx + barW, by + bh), HH_UI.u32(0, 0, 0, 0.35), bh * 0.5)
+    if ratio > 0 then
+        dl:AddRectFilled(V2(bx, by), V2(bx + math.max(barW * math.min(ratio, 1), bh), by + bh), HH_UI.u32(col.x, col.y, col.z, 0.92), bh * 0.5)
+    end
+    local vw = imgui.CalcTextSize(valueText).x
+    dl:AddText(V2(p.x + w - vw - 4, ty), HH_UI.u32(col.x, col.y, col.z, 1), valueText)
+    imgui.Dummy(V2(w, h))
+end
+
+-- randuri in una sau doua coloane
+function HH_UI.barList(rows, col)
+    local sp = imgui.GetStyle().ItemSpacing.x
+    local avail = imgui.GetContentRegionAvail().x
+    local two = (#rows > 5) and avail > 640
+    local w = two and math.floor((avail - sp * 3) / 2) or avail
+    HH_UI.rowAlt = true
+    if not two then
+        for _, r in ipairs(rows) do HH_UI.barRow(r[1], r[2], r[3], col, w) end
+        return
+    end
+    local half = math.ceil(#rows / 2)
+    local x0 = imgui.GetCursorPosX()
+    imgui.BeginGroup()
+        for i = 1, half do HH_UI.barRow(rows[i][1], rows[i][2], rows[i][3], col, w) end
+    imgui.EndGroup()
+    imgui.SameLine(x0 + w + sp * 3)
+    HH_UI.rowAlt = true
+    imgui.BeginGroup()
+        for i = half + 1, #rows do HH_UI.barRow(rows[i][1], rows[i][2], rows[i][3], col, w) end
+    imgui.EndGroup()
+end
+
+-- card mic cu o cifra importanta
+function HH_UI.jobStat(id, w, icon, label, value)
+    local a = HH_UI.getAccent()
+    imgui.BeginChild(id, imgui.ImVec2(w, 70), true)
+        imgui_real.TextColored(imgui.ImVec4(a.x, a.y, a.z, 1), imgui.ico(icon))
+        imgui.SameLine()
+        imgui.TextDisabled(HH_UI.safe(label))
+        imgui.SetWindowFontScale(1.3)
+        imgui_real.TextColored(imgui.ImVec4(a.x, a.y, a.z, 1), HH_UI.safe(value))
+        imgui.SetWindowFontScale(1.0)
+    imgui.EndChild()
+end
+
+-- lista de joburi din stanga
+function HH_UI.jobNav(names)
+    local clicked
+    for i, name in ipairs(names) do
+        if imgui.hhNavItem("##jobnav_" .. i, imgui.ico(HH_JOB_ICONS[i] or "briefcase"), name, selected_job == i, 32) then
+            clicked = i
+        end
+    end
+    return clicked
+end
+
+-- grila de joburi (cand nu e ales niciunul)
+function HH_UI.jobGrid(names, isRO)
+    local V2 = imgui.ImVec2
+    local a = HH_UI.getAccent()
+    local t = imgui.GetStyle().Colors[imgui.Col.Text]
+    imgui.SetWindowFontScale(1.3)
+    imgui.Text(imgui.pre("briefcase") .. (isRO and "Joburi" or "Jobs"))
+    imgui.SetWindowFontScale(1.0)
+    imgui.TextDisabled(isRO and "Alege un job ca sa vezi castigurile, cursele pe skill si vehiculele."
+                             or "Pick a job to see its earnings, runs per skill and vehicles.")
+    imgui.Spacing()
+    local sp = imgui.GetStyle().ItemSpacing.x
+    local cols = 4
+    local tw = math.floor((imgui.GetContentRegionAvail().x - sp * (cols - 1)) / cols)
+    local th, fs = 54, imgui.GetFontSize()
+    local clicked
+    for i, name in ipairs(names) do
+        if (i - 1) % cols ~= 0 then imgui.SameLine() end
+        local p = imgui.GetCursorScreenPos()
+        if imgui.InvisibleButton("##jobtile_" .. i, V2(math.max(tw, 1), th)) then clicked = i end
+        local hov = imgui.IsItemHovered(0)
+        local dl = imgui.GetWindowDrawList()
+        local rnd = math.max(imgui.GetStyle().FrameRounding, 6)
+        dl:AddRectFilled(p, V2(p.x + tw, p.y + th), HH_UI.u32(a.x, a.y, a.z, hov and 0.20 or 0.08), rnd)
+        dl:AddRect(p, V2(p.x + tw, p.y + th), HH_UI.u32(a.x, a.y, a.z, hov and 0.70 or 0.22), rnd, 15, 1.0)
+        local ic = imgui.ico(HH_JOB_ICONS[i] or "briefcase")
+        local ix = p.x + 12
+        if ic ~= "" then
+            dl:AddRectFilled(V2(ix, p.y + (th - 32) * 0.5), V2(ix + 32, p.y + (th + 32) * 0.5), HH_UI.u32(a.x, a.y, a.z, 0.25), 8)
+            dl:AddText(V2(ix + (32 - fs) * 0.5, p.y + (th - fs) * 0.5), HH_UI.u32(a.x, a.y, a.z, 1), ic)
+            ix = ix + 44
+        end
+        dl:AddText(V2(ix, p.y + (th - fs) * 0.5), HH_UI.u32(t.x, t.y, t.z, 1), name)
+    end
+    return clicked
+end
+
+-- pagina unui job
+function HH_UI.renderJobV3(idx, name)
+    local isRO = (iniData.settings.lang == 0)
+    local L = function(pair) return isRO and pair[1] or pair[2] end
+    local spec = HH_UI.JOBSPEC[idx]
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local a = HH_UI.getAccent()
+    local acc = V4(a.x, a.y, a.z, 1)
+    local sp = imgui.GetStyle().ItemSpacing.x
+    if not spec then
+        local fn = HH_UI.jobFns[idx]
+        if fn then fn() end
+        return
+    end
+
+    -- antet
+    local dl = imgui.GetWindowDrawList()
+    local p = imgui.GetCursorScreenPos()
+    local s, fs = 48, imgui.GetFontSize()
+    dl:AddRectFilled(p, V2(p.x + s, p.y + s), HH_UI.u32(a.x, a.y, a.z, 0.95), 10)
+    local ic = imgui.ico(HH_JOB_ICONS[idx] or "briefcase")
+    if ic ~= "" then
+        imgui.SetWindowFontScale(1.4)
+        local f2 = imgui.GetFontSize()
+        dl:AddText(V2(p.x + (s - f2) * 0.5, p.y + (s - f2) * 0.5), HH_UI.u32(0, 0, 0, 0.85), ic)
+        imgui.SetWindowFontScale(1.0)
+    end
+    imgui.Dummy(V2(s, s))
+    imgui.SameLine(0, 14)
+    imgui.BeginGroup()
+        imgui.SetWindowFontScale(1.4)
+        imgui.Text(HH_UI.safe(name))
+        imgui.SetWindowFontScale(1.0)
+        imgui.PushTextWrapPos(0)
+        imgui.TextDisabled(HH_UI.safe(L(spec.desc)))
+        imgui.PopTextWrapPos()
+    imgui.EndGroup()
+    imgui.Spacing()
+
+    -- cifre importante
+    if spec.stats then
+        local n = #spec.stats
+        local w = math.floor((imgui.GetContentRegionAvail().x - sp * (n - 1)) / n)
+        for i, st in ipairs(spec.stats) do
+            if i > 1 then imgui.SameLine() end
+            HH_UI.jobStat("jobstat_" .. idx .. "_" .. i, (i == n) and 0 or w, st[1], isRO and st[2] or st[3], isRO and st[4] or (st[5] or st[4]))
+        end
+    end
+
+    -- castiguri
+    if spec.earn then
+        HH_UI.h2Section("coins", HH_UI.safe(L(spec.earn.t)))
+        local mx = 0
+        for _, r in ipairs(spec.earn.rows) do if r[3] > mx then mx = r[3] end end
+        local rows = {}
+        for _, r in ipairs(spec.earn.rows) do
+            local disp = r[4]
+            if not disp then
+                disp = (spec.earn.fmt == "%") and ("+" .. r[3] .. "%") or ("$" .. HH_UI.num(r[3]))
+            end
+            rows[#rows + 1] = { isRO and r[1] or r[2], mx > 0 and (r[3] / mx) or 0, disp }
+        end
+        HH_UI.barList(rows, V4(0.36, 0.86, 0.50, 1))
+    end
+
+    -- avansare in skill
+    if spec.runs then
+        local u = L(spec.runs.u)
+        HH_UI.h2Section("trophy", (isRO and "Avansare in skill (" or "Skill progress (") .. u .. ")")
+        local steps, cum = {}, {}
+        local tot = 0
+        for i, v in ipairs(spec.runs.s) do
+            if spec.runs.cum then
+                steps[i] = v - tot; tot = v
+            else
+                steps[i] = v; tot = tot + v
+            end
+            cum[i] = tot
+        end
+        local rows = {}
+        for i = 1, #steps do
+            local lbl = "Skill " .. i .. " -> " .. (i + 1)
+            if spec.runs.plain then
+                rows[#rows + 1] = { lbl, spec.runs.s[i] / spec.runs.s[#spec.runs.s], HH_UI.num(spec.runs.s[i]) }
+            else
+                rows[#rows + 1] = { lbl, cum[i] / tot, HH_UI.num(steps[i]) .. "  (" .. HH_UI.num(cum[i]) .. ")" }
+            end
+        end
+        HH_UI.barList(rows, acc)
+        if not spec.runs.plain then
+            imgui.TextDisabled(HH_UI.safe((isRO and "Intre paranteze: totalul de la skill 1. Total pana la skill maxim: " or "In brackets: total from skill 1. Total to max skill: ") .. HH_UI.num(tot) .. " " .. u .. "."))
+        end
+    end
+
+    -- vehicule
+    if spec.veh then
+        HH_UI.h2Section("truck", isRO and "Vehicule pe skill" or "Vehicles by skill")
+        local n = #spec.veh
+        local cols = (n <= 3) and n or 4
+        local w = math.floor((imgui.GetContentRegionAvail().x - sp * (cols - 1)) / cols)
+        for i, v in ipairs(spec.veh) do
+            if (i - 1) % cols ~= 0 then imgui.SameLine() end
+            local last = ((i % cols) == 0) or (i == n and n % cols == 0)
+            imgui.BeginChild("jobveh_" .. idx .. "_" .. i, V2(last and 0 or w, 56), true)
+                imgui_real.TextColored(acc, imgui.ico("truck"))
+                imgui.SameLine()
+                imgui.Text(HH_UI.safe(isRO and v[1] or v[2]))
+                imgui.TextDisabled(HH_UI.safe("Skill " .. v[3] .. ((v[4] and v[4] ~= "") and ("  |  " .. (isRO and v[4] or v[5])) or "")))
+            imgui.EndChild()
+        end
+    end
+
+    -- informatii cheie
+    if spec.facts then
+        HH_UI.h2Section("info", isRO and "De retinut" or "Good to know")
+        imgui.BeginChild("jobfacts_" .. idx, V2(0, 40), true)
+            for _, f in ipairs(spec.facts) do
+                imgui.Bullet()
+                imgui.PushTextWrapPos(0)
+                imgui.Text(HH_UI.safe(L(f)))
+                imgui.PopTextWrapPos()
+            end
+        imgui.EndChild()
+    end
+
+    -- toate detaliile originale
+    imgui.Spacing()
+    if imgui.CollapsingHeader(imgui.pre("list") .. (isRO and "Toate detaliile (ghidul complet)" or "All details (full guide)") .. "##jobfull_" .. idx) then
+        imgui.Spacing()
+        -- ghidul original are casete care umplu spatiul ramas, deci primeste o zona proprie
+        imgui.BeginChild("jobfull_area_" .. idx, imgui.ImVec2(0, math.max(520, imgui.GetWindowHeight() * 0.8)), false)
+            local fn = HH_UI.jobFns[idx]
+            if fn then fn() end
+        imgui.EndChild()
+    end
+end
+
+-- datele joburilor (cifrele sunt luate din ghidul complet al fiecarui job)
+HH_UI.JOBSPEC = {
+    {
+        desc = {"Incarci materiale in partea de sus a carierei din Las Venturas si le duci pe drumul abrupt pana jos. O cursa = dus-intors.", "Load materials at the top of the Las Venturas quarry and haul them down the steep road. One run = there and back."},
+        stats = {{"clock", "Cursa la skill 1-2", "Run at skill 1-2", "123 s", "123 s"}, {"clock", "Cursa la skill 5-10", "Run at skill 5-10", "76 s", "76 s"}, {"coins", "Castig maxim / cursa", "Max earnings / run", "$562", "$562"}, {"flag", "Curse pana la skill 10", "Runs to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Castig pe cursa (fara bonusuri)", "Earnings per run (no bonuses)"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 329}, {"Skill 2", "Skill 2", 347}, {"Skill 3", "Skill 3", 299}, {"Skill 4", "Skill 4", 315}, {"Skill 5", "Skill 5", 404}, {"Skill 6", "Skill 6", 437}, {"Skill 7", "Skill 7", 472}, {"Skill 8", "Skill 8", 502}, {"Skill 9", "Skill 9", 540}, {"Skill 10", "Skill 10", 562}} },
+        runs = { u = {"curse", "runs"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Dozer", "Dozer", "1 - 2", "", ""}, {"Cement Truck", "Cement Truck", "3 - 4", "", ""}, {"Dumper", "Dumper", "5 - 10", "", ""}},
+    },
+    {
+        desc = {"Tai lemne in 3 paduri si le livrezi. Castigul depinde de padure, de skill si de contul Premium.", "Cut wood in 3 forests and deliver it. Earnings depend on the forest, your skill and Premium."},
+        stats = {{"coins", "Maxim Padurea I", "Max Forest I", "$1.983", "$1.983"}, {"star", "Cu Premium", "With Premium", "$2.974", "$2.974"}, {"clock", "Cursa cea mai rapida", "Fastest run", "229 s", "229 s"}, {"flag", "Curse pana la skill 10", "Runs to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Castig pe cursa - Padurea I, fara Premium", "Earnings per run - Forest I, no Premium"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 1198}, {"Skill 2", "Skill 2", 1219}, {"Skill 3", "Skill 3", 1265}, {"Skill 4", "Skill 4", 1428}, {"Skill 5", "Skill 5", 1449}, {"Skill 6", "Skill 6", 1675}, {"Skill 7", "Skill 7", 1720}, {"Skill 8", "Skill 8", 1850}, {"Skill 9", "Skill 9", 1920}, {"Skill 10", "Skill 10", 1983}} },
+        runs = { u = {"curse", "runs"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Walton", "Walton", "1 - 2", "", ""}, {"DFT-30", "DFT-30", "3 - 4", "", ""}, {"Flatbed", "Flatbed", "5 - 10", "", ""}},
+        facts = {{"Padurile II si III au curse mai scurte, dar platesc mai putin - vezi tabelul complet mai jos.", "Forests II and III have shorter runs but pay less - see the full table below."}},
+    },
+    {
+        desc = {"Extragi minereu din mina si il livrezi. Castigul pe cursa creste cu fiecare nivel de skill.", "Mine ore and deliver it. Earnings per run grow with every skill level."},
+        stats = {{"coins", "Castig skill 1", "Skill 1 earnings", "$743", "$743"}, {"coins", "Castig skill 10", "Skill 10 earnings", "$1.406", "$1.406"}, {"star", "Cu Premium (S10)", "With Premium (S10)", "$2.109", "$2.109"}, {"flag", "Curse pana la skill 10", "Runs to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Castig pe cursa (fara Premium)", "Earnings per run (no Premium)"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 743}, {"Skill 2", "Skill 2", 759}, {"Skill 3", "Skill 3", 820}, {"Skill 4", "Skill 4", 924}, {"Skill 5", "Skill 5", 1088}, {"Skill 6", "Skill 6", 1111}, {"Skill 7", "Skill 7", 1178}, {"Skill 8", "Skill 8", 1273}, {"Skill 9", "Skill 9", 1330}, {"Skill 10", "Skill 10", 1406}} },
+        runs = { u = {"curse", "runs"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Bobcat", "Bobcat", "1 - 5", "140 km/h", "140 km/h"}, {"Yosemite", "Yosemite", "6 - 10", "144 km/h", "144 km/h"}},
+    },
+    {
+        desc = {"Contracte de curatenie diferite pe fiecare nivel: strazi, saci de gunoi, deseuri voluminoase, reciclare si interventii.", "A different cleaning contract on each level: streets, trash bags, bulky waste, recycling and municipal jobs."},
+        stats = {{"coins", "Salariu skill 1", "Skill 1 salary", "$500", "$500"}, {"coins", "Salariu skill 10", "Skill 10 salary", "$3.900", "$3.900"}, {"users", "Co-op (/work)", "Co-op (/work)", "Skill 3+", "Skill 3+"}, {"trash", "Scotocire (/rummage)", "Rummage (/rummage)", "Skill 7+", "Skill 7+"}},
+        earn = { t = {"Salariu de baza pe contract", "Base salary per contract"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 500}, {"Skill 2", "Skill 2", 550}, {"Skill 3", "Skill 3", 680}, {"Skill 4", "Skill 4", 970}, {"Skill 5", "Skill 5", 1250}, {"Skill 6", "Skill 6", 1550}, {"Skill 7", "Skill 7", 2100}, {"Skill 8", "Skill 8", 2700}, {"Skill 9", "Skill 9", 3300}, {"Skill 10", "Skill 10", 3900}} },
+        runs = { u = {"puncte", "points"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Sweeper", "Sweeper", "1 - 2", "", ""}, {"Walton", "Walton", "3 - 4", "", ""}, {"Yosemite", "Yosemite", "5 - 6", "", ""}, {"DFT-30", "DFT-30", "7 - 8", "", ""}, {"Trashmaster", "Trashmaster", "9 - 10", "", ""}},
+        facts = {{"Co-op: castigul de baza se imparte 50/50 daca partenerul face cel putin o actiune.", "Co-op: base pay is split 50/50 if the partner does at least one action."}, {"Scotocire: 45s cooldown personal, 10 min per tomberon, risc de wanted.", "Rummaging: 45s personal cooldown, 10 min per bin, wanted risk."}},
+    },
+    {
+        desc = {"Conduci autobuzul pe traseu si primesti bani la fiecare statie. Oricine il poate folosi, de la nivelul 1.", "Drive the bus along the route and get paid at every stop. Anyone can do it from level 1."},
+        stats = {{"coins", "Plata pe statie", "Pay per stop", "$12 - $16", "$12 - $16"}, {"dollar", "Bilet (/fare)", "Ticket (/fare)", "$1 - $5", "$1 - $5"}, {"user", "Nivel minim", "Minimum level", "1", "1"}, {"star", "Bonus Premium", "Premium bonus", "+5%", "+5%"}},
+        veh = {{"Bus", "Bus", "any", "130 km/h, 8 locuri", "130 km/h, 8 seats"}},
+        facts = {{"Te angajezi in Los Santos sau San Fierro, cu /work.", "Get hired in Los Santos or San Fierro, with /work."}, {"Daca parasesti autobuzul, ai 20 de secunde sa revii.", "If you leave the bus, you have 20 seconds to get back."}},
+    },
+    {
+        desc = {"Prinzi pesti cu undita si ii vinzi. Pretul depinde de tipul pestelui prins.", "Catch fish with a rod and sell them. The price depends on the type of fish."},
+        stats = {{"fish", "Cel mai ieftin (Crap)", "Cheapest (Carp)", "$350", "$350"}, {"fish", "Cel mai scump (Dragonet)", "Most valuable (Dragonet)", "$1.700", "$1.700"}, {"clock", "Durata unditei", "Rod lifetime", "24 h", "24 h"}, {"flag", "Pesti pana la skill 10", "Fish to skill 10", "11.000", "11.000"}},
+        earn = { t = {"Pret pe tip de peste", "Price per fish type"}, fmt = "$", rows = {{"Crap", "Carp", 350}, {"Salau", "Pike-perch", 500}, {"Pastrav", "Trout", 650}, {"Somon", "Salmon", 800}, {"Rechin", "Shark", 950}, {"Betta", "Betta", 1100}, {"Ayu", "Ayu", 1250}, {"Cod", "Cod", 1400}, {"Escolar", "Escolar", 1550}, {"Dragonet", "Dragonet", 1700}} },
+        runs = { u = {"pesti", "fish"}, s = {50, 150, 350, 750, 1500, 3000, 5000, 8000, 11000}, cum = true },
+        facts = {{"Pescuitul fara licenta aduce Wanted 1.", "Fishing without a license gives Wanted 1."}, {"Mecanica: 30 de secunde / 10 click-uri.", "Mechanic: 30 seconds / 10 clicks."}},
+    },
+    {
+        desc = {"Transporti remorci pe 9 rute intre orase. O cursa inseamna dus-intors, in maxim 15 minute.", "Haul trailers on 9 routes between cities. One run is there and back, within 15 minutes."},
+        stats = {{"coins", "Plata maxima (S10)", "Max pay (S10)", "$1.866", "$1.866"}, {"clock", "Timp misiune", "Mission time", "15 min", "15 min"}, {"box", "Tipuri de transport", "Cargo types", "4", "4"}, {"flag", "Curse pana la skill 10", "Runs to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Plata pe ruta (skill 1 - skill 10)", "Pay per route (skill 1 - skill 10)"}, fmt = "$", rows = {{"Ocean Docks (LS)", "Ocean Docks (LS)", 1866, "$1.134 - $1.866"}, {"Bayside Marina (SF)", "Bayside Marina (SF)", 1761, "$1.237 - $1.761"}, {"Santa Flora (SF)", "Santa Flora (SF)", 1621, "$1.062 - $1.621"}, {"Creek (LV)", "Creek (LV)", 1621, "$1.062 - $1.621"}, {"Prickle Pine (LV)", "Prickle Pine (LV)", 1621, "$1.062 - $1.621"}, {"LVA Freight Depot (LV)", "LVA Freight Depot (LV)", 1621, "$1.062 - $1.621"}, {"Whitewood Estates (LV)", "Whitewood Estates (LV)", 1621, "$1.062 - $1.621"}, {"Whetstone (SF)", "Whetstone (SF)", 1516, "$1.036 - $1.516"}, {"Rockshore East (LV)", "Rockshore East (LV)", 1096, "$868 - $1.096"}} },
+        runs = { u = {"curse", "runs"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Linerunner", "Linerunner", "1 - 2", "110 km/h", "110 km/h"}, {"Tanker", "Tanker", "3 - 4", "120 km/h", "120 km/h"}, {"Roadtrain", "Roadtrain", "5 - 10", "142 km/h", "142 km/h"}},
+        facts = {{"Parcare manuala: +1 punct de skill (sub skill 10) sau +20% bani (la skill 10).", "Manual parking: +1 skill point (below skill 10) or +20% money (at skill 10)."}, {"Contul Premium adauga +50% din plata de baza.", "Premium adds +50% of the base pay."}},
+    },
+    {
+        desc = {"Inchiriezi o parcela, arii terenul, plantezi si uzi plantele. Profitul creste cu planta pe care o deblochezi.", "Rent a plot, plough it, plant and water. Profit grows with each plant you unlock."},
+        stats = {{"map", "Parcela publica", "Public plot", "$1.000 / 24h", "$1.000 / 24h"}, {"gem", "Parcela privata", "Private plot", "200 Gold / 24h", "200 Gold / 24h"}, {"coins", "Profit maxim / planta", "Max profit / plant", "$4.200", "$4.200"}, {"flag", "Skill maxim", "Max skill", "5", "5"}},
+        earn = { t = {"Profit estimat pe planta", "Estimated profit per plant"}, fmt = "$", rows = {{"S1 - Usturoi", "S1 - Garlic", 244}, {"S2 - Feriga", "S2 - Fern", 563}, {"S3 - Trestie", "S3 - Sugar cane", 1050}, {"S4 - Menta", "S4 - Mint", 2400}, {"S5 - Cactus", "S5 - Cactus", 4200}} },
+        runs = { u = {"puncte", "points"}, s = {1536, 6144, 13824, 23040}, plain = true },
+        facts = {{"Pe parcela privata plantele nu se usuca si poti planta orice, indiferent de skill.", "On a private plot plants never dry out and you can plant anything, whatever your skill."}, {"Daca plantele se usuca, pierzi chiria parcelei.", "If the plants dry out, you lose the plot rent."}},
+    },
+    {
+        desc = {"Transporti substante chimice din Montgomery (LS). Pe drum poti gasi kit-uri medicale sau de dependenta.", "Transport chemicals from Montgomery (LS). On the way you can find medical or addiction kits."},
+        stats = {{"pin", "Locatie", "Location", "Montgomery (LS)", "Montgomery (LS)"}, {"coins", "Plata skill 10", "Skill 10 pay", "$2.609", "$2.609"}, {"trophy", "Bonus Clan / Maraton", "Clan / Marathon bonus", "+6 XP", "+6 XP"}, {"flag", "Curse pana la skill 10", "Runs to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Plata pe cursa (min - max)", "Pay per run (min - max)"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 1972, "$1.872 - $1.972"}, {"Skill 2", "Skill 2", 2034, "$1.934 - $2.034"}, {"Skill 3", "Skill 3", 2097, "$1.997 - $2.097"}, {"Skill 4", "Skill 4", 2159, "$2.059 - $2.159"}, {"Skill 5", "Skill 5", 2222, "$2.122 - $2.222"}, {"Skill 6", "Skill 6", 2336, "$2.236 - $2.336"}, {"Skill 7", "Skill 7", 2437, "$2.337 - $2.437"}, {"Skill 8", "Skill 8", 2505, "$2.405 - $2.505"}, {"Skill 9", "Skill 9", 2564, "$2.464 - $2.564"}, {"Skill 10", "Skill 10", 2609, "$2.509 - $2.609"}} },
+        runs = { u = {"curse", "runs"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Mule", "Mule", "1 - 2", "", ""}, {"Yankee", "Yankee", "3 - 4", "", ""}, {"Vehicul personal", "Personal vehicle", "5 - 10", "", ""}},
+        facts = {{"Poti tine atatea kit-uri cate niveluri de skill ai (ex.: skill 5 = 5 kit-uri).", "You can hold as many kits as your skill level (e.g. skill 5 = 5 kits)."}},
+    },
+    {
+        desc = {"Investighezi scene de crima, rezolvi cazuri speciale si localizezi jucatori pe harta cu /find.", "Investigate crime scenes, solve special cases and locate players on the map with /find."},
+        stats = {{"user", "Nivel minim", "Minimum level", "3", "3"}, {"building", "HQ", "HQ", "Primaria LS", "LS City Hall"}, {"coins", "Salariu skill 10", "Skill 10 salary", "$3.900", "$3.900"}, {"search", "Tinte /find (S10)", "/find targets (S10)", "4", "4"}},
+        earn = { t = {"Salariu de baza pe investigatie", "Base salary per investigation"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 500}, {"Skill 2", "Skill 2", 550}, {"Skill 3", "Skill 3", 680}, {"Skill 4", "Skill 4", 970}, {"Skill 5", "Skill 5", 1250}, {"Skill 6", "Skill 6", 1550}, {"Skill 7", "Skill 7", 2100}, {"Skill 8", "Skill 8", 2700}, {"Skill 9", "Skill 9", 3300}, {"Skill 10", "Skill 10", 3900}} },
+        veh = {{"Washington", "Washington", "1 - 2", "", ""}, {"Sentinel", "Sentinel", "3 - 4", "", ""}, {"Rancher", "Rancher", "5 - 6", "", ""}, {"Huntley", "Huntley", "7 - 8", "", ""}, {"Buffalo", "Buffalo", "9 - 10", "sau personal la S10", "or personal at S10"}},
+        facts = {{"Skill 1-3: declaratii martori | 4-6: probe balistice | 7-9: criptografie | 10: alegi investigatia.", "Skill 1-3: witness statements | 4-6: ballistics | 7-9: cryptography | 10: choose the investigation."}, {"Punctele de skill se primesc doar din investigatii, nu din /find.", "Skill points come only from investigations, not from /find."}},
+    },
+    {
+        desc = {"Livrezi colete la casele indicate de server, pornind din K.A.C.C. Military Fuels (LV).", "Deliver parcels to the houses the server picks, starting from K.A.C.C. Military Fuels (LV)."},
+        stats = {{"user", "Nivel minim", "Minimum level", "3", "3"}, {"box", "Colete maxime (S9-10)", "Max parcels (S9-10)", "50", "50"}, {"coins", "Castig S9-10", "Earnings S9-10", "$1.950 - $2.600", "$1.950 - $2.600"}, {"flag", "Curse pana la skill 10", "Runs to skill 10", "1.930", "1.930"}},
+        earn = { t = {"Castig estimativ pe livrare", "Estimated earnings per delivery"}, fmt = "$", rows = {{"Skill 1-2", "Skill 1-2", 375, "$250 - $375"}, {"Skill 3-4", "Skill 3-4", 700, "$525 - $700"}, {"Skill 5-6", "Skill 5-6", 1125, "$900 - $1.125"}, {"Skill 7-8", "Skill 7-8", 1650, "$1.375 - $1.650"}, {"Skill 9-10", "Skill 9-10", 2600, "$1.950 - $2.600"}} },
+        runs = { u = {"curse", "runs"}, s = {60, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Burrito", "Burrito", "1 - 4", "", ""}, {"Solair", "Solair", "5 - 10", "", ""}},
+        facts = {{"Castigul = coeficient x distanta (0.5 la S1-2, pana la 1.3 la S9-10). Cooldown /work: 40s.", "Earnings = factor x distance (0.5 at S1-2, up to 1.3 at S9-10). /work cooldown: 40s."}},
+    },
+    {
+        desc = {"Transporti droguri si le vinzi altor jucatori cu /selldrugs. Skill maxim: 5.", "Transport drugs and sell them to other players with /selldrugs. Max skill: 5."},
+        stats = {{"coins", "Castig skill 5", "Skill 5 earnings", "$1.548", "$1.548"}, {"clock", "Cursa la skill 5", "Run at skill 5", "57 s", "57 s"}, {"pills", "Droguri / ora (S5)", "Drugs / hour (S5)", "50 g", "50 g"}, {"flag", "Curse pana la skill 5", "Runs to skill 5", "400", "400"}},
+        earn = { t = {"Castig pe cursa (fara Premium)", "Earnings per run (no Premium)"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 973}, {"Skill 2", "Skill 2", 1074}, {"Skill 3", "Skill 3", 1203}, {"Skill 4", "Skill 4", 1375}, {"Skill 5", "Skill 5", 1548}} },
+        runs = { u = {"curse", "runs"}, s = {50, 50, 100, 200} },
+        veh = {{"Benson", "Benson", "1 - 2", "", ""}, {"Berkley's RC Van", "Berkley's RC Van", "3 - 4", "", ""}, {"Vehicul personal", "Personal vehicle", "5", "", ""}},
+        facts = {{"Skill 1-2 nu pot cumpara droguri de la crack house; skill 3-4: max 25g/ora.", "Skill 1-2 can't buy drugs at the crack house; skill 3-4: max 25g/hour."}},
+    },
+    {
+        desc = {"Furi vehicule si le predai la unul dintre cele 3 puncte din fiecare oras. Ai nevoie de permis de conducere.", "Steal vehicles and drop them at one of the 3 points in each city. You need a driving license."},
+        stats = {{"coins", "Castig skill 5", "Skill 5 earnings", "$1.659", "$1.659"}, {"clock", "Cooldown intre furturi", "Cooldown between thefts", "5 min", "5 min"}, {"warn", "Wanted la /picklock", "Wanted on /picklock", "1", "1"}, {"flag", "Furturi pana la skill 5", "Thefts to skill 5", "480", "480"}},
+        earn = { t = {"Castig pe vehicul predat", "Earnings per delivered vehicle"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 978}, {"Skill 2", "Skill 2", 1070}, {"Skill 3", "Skill 3", 1200}, {"Skill 4", "Skill 4", 1380}, {"Skill 5", "Skill 5", 1659}} },
+        runs = { u = {"vehicule", "vehicles"}, s = {60, 60, 120, 240} },
+        facts = {{"S1: vehicule publice | S2: personale descuiate | S3: ale gangurilor | S4: personale incuiate | S5: ale departamentelor.", "S1: public vehicles | S2: unlocked personal | S3: gang vehicles | S4: locked personal | S5: department vehicles."}, {"Un vehicul de politie furat aduce automat Wanted 3.", "Stealing a police vehicle gives Wanted 3 automatically."}},
+    },
+    {
+        desc = {"Repari si alimentezi vehicule prin 3 minigame-uri. La skill mare primesti perk-uri de culoare si tuning.", "Repair and refuel vehicles through 3 minigames. At high skill you unlock color and tuning perks."},
+        stats = {{"tools", "Reparatie la skill 10", "Repair at skill 10", "1000 HP", "1000 HP"}, {"coins", "Castig maxim (S10)", "Max earnings (S10)", "$3.390", "$3.390"}, {"star", "Cu Premium", "With Premium", "$5.085", "$5.085"}, {"flag", "Curse pana la skill 10", "Runs to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Castig pe interventie (fara Premium)", "Earnings per job (no Premium)"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 650, "$90 - $650"}, {"Skill 2", "Skill 2", 718, "$102 - $718"}, {"Skill 3", "Skill 3", 840, "$120 - $840"}, {"Skill 4", "Skill 4", 1025, "$145 - $1.025"}, {"Skill 5", "Skill 5", 1305, "$185 - $1.305"}, {"Skill 6", "Skill 6", 1585, "$225 - $1.585"}, {"Skill 7", "Skill 7", 1960, "$280 - $1.960"}, {"Skill 8", "Skill 8", 2415, "$335 - $2.415"}, {"Skill 9", "Skill 9", 2935, "$415 - $2.935"}, {"Skill 10", "Skill 10", 3390, "$510 - $3.390"}} },
+        runs = { u = {"curse", "runs"}, s = {50, 50, 100, 200, 250, 250, 300, 350, 350} },
+        veh = {{"Utility Van", "Utility Van", "1 - 2", "", ""}, {"Rumpo", "Rumpo", "3 - 4", "", ""}, {"Bobcat", "Bobcat", "5 - 6", "", ""}, {"Burrito", "Burrito", "7 - 8", "", ""}, {"TowTruck", "TowTruck", "9 - 10", "", ""}},
+        facts = {{"Skill 6+: schimbi culoarea vehiculelor. Skill 7+: tuning fara biz, cu reducere de pana la 20%.", "Skill 6+: change vehicle colors. Skill 7+: tuning without a biz, up to 20% discount."}, {"Skill 5+: poti repara si alimenta cu motorul pornit.", "Skill 5+: you can repair and refuel with the engine running."}},
+    },
+    {
+        desc = {"Cumperi materiale din depozitele din LS, LV si SF si construiesti arme cu /creategun. Skill maxim: 5.", "Buy materials at the LS, LV and SF depots and build weapons with /creategun. Max skill: 5."},
+        stats = {{"box", "Pret materiale", "Material price", "10 mat / $1", "10 mat / $1"}, {"coins", "Plata skill 5", "Skill 5 pay", "$1.573", "$1.573"}, {"clock", "Cursa la skill 5", "Run at skill 5", "91 s", "91 s"}, {"flag", "Curse pana la skill 5", "Runs to skill 5", "1.000", "1.000"}},
+        earn = { t = {"Plata de baza pe cursa", "Base pay per run"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 1077}, {"Skill 2", "Skill 2", 1159}, {"Skill 3", "Skill 3", 1276}, {"Skill 4", "Skill 4", 1423}, {"Skill 5", "Skill 5", 1573}} },
+        runs = { u = {"curse", "runs"}, s = {50, 200, 250, 500} },
+        veh = {{"Benson", "Benson", "1 - 2", "", ""}, {"Berkley's RC Van", "Berkley's RC Van", "3 - 4", "", ""}, {"Vehicul personal", "Personal vehicle", "5", "", ""}},
+        facts = {{"Armele costa mai putine materiale la skill mare (ex.: Deagle 1500 la S1, 700 la S5).", "Weapons cost fewer materials at high skill (e.g. Deagle 1500 at S1, 700 at S5)."}, {"Wanted: +1 la skill 3-4, +3 la skill 5 (fara licenta activa).", "Wanted: +1 at skill 3-4, +3 at skill 5 (without an active license)."}},
+    },
+    {
+        desc = {"Cauti si dezgropi artefacte. Valoarea si punctele de skill depind de tipul artefactului gasit.", "Search for and dig up artifacts. Value and skill points depend on the artifact type."},
+        stats = {{"gem", "Cel mai valoros", "Most valuable", "$1.700", "$1.700"}, {"clock", "Timp de localizare", "Locate time", "10 - 19 s", "10 - 19 s"}, {"check", "Incercari la skill 10", "Tries at skill 10", "10", "10"}, {"flag", "Puncte pana la skill 10", "Points to skill 10", "11.000", "11.000"}},
+        earn = { t = {"Valoare de baza pe artefact", "Base value per artifact"}, fmt = "$", rows = {{"Romanesc", "Romanian", 350}, {"Moldovenesc", "Moldovan", 500}, {"Egiptean", "Egyptian", 650}, {"Rusesc", "Russian", 800}, {"Ucrainean", "Ukrainian", 950}, {"Tunisian", "Tunisian", 1100}, {"Grecesc", "Greek", 1250}, {"Italian", "Italian", 1400}, {"Spaniol", "Spanish", 1550}, {"Chinezesc", "Chinese", 1700}} },
+        runs = { u = {"puncte", "points"}, s = {50, 100, 200, 400, 750, 1500, 2000, 3000, 3000} },
+        facts = {{"Ai atatea incercari cate niveluri de skill ai; altfel artefactul se distruge.", "You get as many tries as your skill level; otherwise the artifact is destroyed."}},
+    },
+    {
+        desc = {"Repari instalatii electrice prin minigame-uri. O greseala provoaca explozie si misiunea esueaza.", "Fix electrical installations through minigames. One mistake causes an explosion and the mission fails."},
+        stats = {{"user", "Nivel minim", "Minimum level", "3", "3"}, {"pin", "Locatie", "Location", "Ocean Docks (LS)", "Ocean Docks (LS)"}, {"coins", "Plata maxima (S10)", "Max pay (S10)", "$3.600", "$3.600"}, {"flag", "Curse pana la skill 10", "Runs to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Taierea firelor - plata (min - max)", "Cutting wires - pay (min - max)"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 650, "$90 - $650"}, {"Skill 2", "Skill 2", 718, "$102 - $718"}, {"Skill 3", "Skill 3", 840, "$120 - $840"}, {"Skill 4", "Skill 4", 1025, "$145 - $1.025"}, {"Skill 5", "Skill 5", 1305, "$185 - $1.305"}, {"Skill 6", "Skill 6", 1585, "$225 - $1.585"}, {"Skill 7", "Skill 7", 1960, "$280 - $1.960"}, {"Skill 8", "Skill 8", 2415, "$335 - $2.415"}, {"Skill 9", "Skill 9", 2935, "$415 - $2.935"}, {"Skill 10", "Skill 10", 3390, "$510 - $3.390"}} },
+        runs = { u = {"curse", "runs"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Sadler", "Sadler", "1 - 2", "", ""}, {"Picador", "Picador", "3 - 6", "", ""}, {"Rancher", "Rancher", "7 - 10", "", ""}},
+        facts = {{"Conectarea firelor se deblocheaza la skill 4, reglarea voltajului la skill 8 (pana la $3.600).", "Connecting wires unlocks at skill 4, voltage adjusting at skill 8 (up to $3,600)."}, {"Oprire checkpoint curent: /killcp.", "Stop the current checkpoint: /killcp."}},
+    },
+    {
+        desc = {"Eliberezi detinuti din inchisoare cu /free si asisti la divorturi cu /ldivorce.", "Free prisoners from jail with /free and handle divorces with /ldivorce."},
+        stats = {{"user", "Nivel minim", "Minimum level", "5", "5"}, {"coins", "Tarif eliberare", "Release fee", "$15.000 - $50.000", "$15.000 - $50.000"}, {"coins", "Tarif divort", "Divorce fee", "$1.000 - $3.000", "$1.000 - $3.000"}, {"flag", "Eliberari pana la skill 5", "Releases to skill 5", "400", "400"}},
+        runs = { u = {"eliberari", "releases"}, s = {50, 50, 100, 200} },
+        facts = {{"Pentru fiecare eliberare ai nevoie de un punct Accept Lawyer: de la politisti R3+ ($5.000 - $20.000) sau cu /getlawyer ($40.000).", "Each release needs an Accept Lawyer point: from R3+ cops ($5,000 - $20,000) or with /getlawyer ($40,000)."}, {"Cooldown /free: 30 de minute. Banii trebuie sa fie in banca clientului.", "/free cooldown: 30 minutes. The money must be in the client's bank."}},
+    },
+    {
+        desc = {"Furi bani din buzunarele altor jucatori cu /pickpocket. Sansa de reusita creste cu skill-ul.", "Steal money from other players' pockets with /pickpocket. The success chance grows with skill."},
+        stats = {{"user", "Nivel minim", "Minimum level", "5", "5"}, {"check", "Sansa la skill 10", "Chance at skill 10", "100%", "100%"}, {"coins", "Plata la skill 10", "Pay at skill 10", "$5.000", "$5.000"}, {"flag", "Incercari pana la skill 10", "Attempts to skill 10", "1.930", "1.930"}},
+        earn = { t = {"Plata de baza si sansa de reusita", "Base pay and success chance"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 598, "$598 (25%)"}, {"Skill 3", "Skill 3", 874, "$874 (32.5%)"}, {"Skill 5", "Skill 5", 1150, "$1.150 (50%)"}, {"Skill 7", "Skill 7", 3638, "$3.638 (75%)"}, {"Skill 10", "Skill 10", 5000, "$5.000 (100%)"}} },
+        runs = { u = {"incercari", "attempts"}, s = {60, 60, 120, 240, 200, 250, 300, 350, 350} },
+        facts = {{"Victima trebuie sa aiba minim nivel 15; maxim 2 furturi pe PayDay de la aceeasi victima.", "The victim must be at least level 15; max 2 thefts per PayDay from the same victim."}, {"Daca jefuiesti un politist la datorie primesti Wanted 3.", "Robbing an on-duty cop gives Wanted 3."}},
+    },
+    {
+        desc = {"Construiesti mobila si obiecte din lemn, argint, aur si bumbac in HQ-ul de la King's (SF) si le livrezi.", "Build furniture and items from wood, silver, gold and cotton at the King's HQ (SF) and deliver them."},
+        stats = {{"user", "Nivel minim", "Minimum level", "5", "5"}, {"coins", "Cel mai scump (Usa 5)", "Most valuable (Door 5)", "$19.125", "$19.125"}, {"star", "Cu Premium", "With Premium", "$28.687", "$28.687"}, {"flag", "Puncte pana la skill 10", "Points to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Venit pe categorie (fara Premium)", "Income per category (no Premium)"}, fmt = "$", rows = {{"Scaune", "Chairs", 9750, "$6.250 - $9.750"}, {"Mese", "Tables", 12875, "$9.375 - $12.875"}, {"Accesorii", "Accessories", 15000, "$12.500 - $15.000"}, {"Usi", "Doors", 19125, "$15.625 - $19.125"}} },
+        runs = { u = {"puncte", "points"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Pony", "Pony", "1 - 4", "", ""}, {"Vehicul personal", "Personal vehicle", "5 - 10", "", ""}},
+        facts = {{"Materialele vin de la alte joburi: lemn (Lumberjack), aur (Miner), argint (Quarry), bumbac (Farmer).", "Materials come from other jobs: wood (Lumberjack), gold (Miner), silver (Quarry), cotton (Farmer)."}, {"Chirie unelte 24h: Dulgher $1.000, Drujba $500, Masca $500.", "Tool rent 24h: Carpenter $1,000, Chainsaw $500, Mask $500."}},
+    },
+    {
+        desc = {"Vanezi vaci si cerbi in zonele active, apoi vinzi resursele sau completezi contracte zilnice.", "Hunt cows and deer in the active zones, then sell the resources or complete daily contracts."},
+        stats = {{"crosshairs", "Munitie la skill 10", "Ammo at skill 10", "70", "70"}, {"coins", "Bonus vanzare (S10)", "Sell bonus (S10)", "+30%", "+30%"}, {"paw", "Cerbi disponibili", "Deer available", "Skill 6+", "Skill 6+"}, {"flag", "Puncte pana la skill 10", "Points to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Bonus la vanzarea resurselor", "Bonus on resource sales"}, fmt = "%", rows = {{"Skill 1", "Skill 1", 0}, {"Skill 2", "Skill 2", 3}, {"Skill 3", "Skill 3", 6}, {"Skill 4", "Skill 4", 10}, {"Skill 5", "Skill 5", 13}, {"Skill 6", "Skill 6", 16}, {"Skill 7", "Skill 7", 20}, {"Skill 8", "Skill 8", 23}, {"Skill 9", "Skill 9", 26}, {"Skill 10", "Skill 10", 30}} },
+        runs = { u = {"puncte", "points"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        facts = {{"Loviturile precise pastreaza calitatea carcasei; cele de la distanta dau resurse in plus.", "Precise hits keep the carcass quality; long shots give extra resources."}, {"Sistemul alege aleatoriu 5-7 zone active de vanatoare.", "The system picks 5-7 active hunting zones at random."}},
+    },
+    {
+        desc = {"Intervii la incendii si accidente. Plata depinde de distanta pana la interventie.", "Respond to fires and accidents. Pay depends on the distance to the call."},
+        stats = {{"coins", "Plata maxima (S10)", "Max pay (S10)", "$3.340", "$3.340"}, {"fireext", "Rezervor la skill 10", "Tank at skill 10", "2200 apa", "2200 water"}, {"truck", "Vehicul skill 10", "Skill 10 vehicle", "Elite Fire Ladder", "Elite Fire Ladder"}, {"flag", "Puncte pana la skill 10", "Points to skill 10", "1.900", "1.900"}},
+        earn = { t = {"Plata pe tip de interventie (min - max)", "Pay per call type (min - max)"}, fmt = "$", rows = {{"S1 - Cisterna de petrol", "S1 - Oil tanker", 2745, "$105 - $2.745"}, {"S2 - Vehicule in flacari", "S2 - Burning vehicles", 2850, "$140 - $2.850"}, {"S4 - Incendiu la tomberoane", "S4 - Bin fire", 2950, "$180 - $2.950"}, {"S6 - Cladire in flacari", "S6 - Burning building", 3050, "$250 - $3.050"}, {"S8 - Scurgere de gaze", "S8 - Gas leak", 3180, "$380 - $3.180"}, {"S10 - Salvare de pe acoperis", "S10 - Rooftop rescue", 3340, "$540 - $3.340"}} },
+        runs = { u = {"puncte", "points"}, s = {30, 60, 120, 240, 200, 250, 300, 350, 350} },
+        veh = {{"Moonbeam", "Moonbeam", "1", "", ""}, {"Rumpo", "Rumpo", "2 - 3", "", ""}, {"BF Injection", "BF Injection", "4 - 5", "", ""}, {"DFT-30", "DFT-30", "6 - 7", "", ""}, {"Fire Ladder", "Fire Ladder", "8", "", ""}, {"Securicar", "Securicar", "9", "", ""}, {"Elite Fire Ladder", "Elite Fire Ladder", "10", "", ""}},
+        facts = {{"PC: ALT / FIRE porneste furtunul; ALT langa hidrant il reumple. Mobil: /hose si /refillhose.", "PC: ALT / FIRE toggles the hose; ALT near a hydrant refills it. Mobile: /hose and /refillhose."}},
+    },
+    {
+        desc = {"In fiecare zi un job primeste castigurile cash dublate, timp de 24 de ore.", "Every day one job gets double cash earnings for 24 hours."},
+        stats = {{"coins", "Bonus", "Bonus", "x2 cash", "x2 cash"}, {"clock", "Durata", "Duration", "24 h", "24 h"}, {"sync", "Resetare", "Reset", "00:00", "00:00"}, {"star", "Cu Premium", "With Premium", "+50%", "+50%"}},
+        facts = {{"Calcul: plata de baza x 2, apoi +50% cu Premium, plus restul bonusurilor (Maraton, Gold, evenimente).", "Formula: base pay x 2, then +50% with Premium, plus other bonuses (Marathon, Gold, events)."}, {"Nu pot fi alese: Hot de buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester.", "Not eligible: Pocket Thief, Detective, Lawyer, Farmer, Bus Driver, Craftsman."}},
+    },
+    {
+        desc = {"Zilnic un job aleatoriu devine Clash Job. Fiecare cursa terminata aduce +1 punct in clasament.", "Every day a random job becomes the Clash Job. Each finished run gives +1 point on the leaderboard."},
+        stats = {{"trophy", "Locul 1", "1st place", "$200.000", "$200.000"}, {"trophy", "Locul 2", "2nd place", "$100.000", "$100.000"}, {"trophy", "Locul 3", "3rd place", "$50.000", "$50.000"}, {"sync", "Resetare", "Reset", "00:00", "00:00"}},
+        facts = {{"Verifici clasamentul cu /jobclash. La egalitate castiga contul mai vechi (ID mai mic).", "Check the leaderboard with /jobclash. On a tie the older account (lower ID) wins."}, {"Nu pot fi alese: Hot de buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester, Pompier.", "Not eligible: Pocket Thief, Detective, Lawyer, Farmer, Bus Driver, Craftsman, Firefighter."}},
+    },
+}
+
+-- =====================================================================
+-- [ SECTIUNI v3 ] Vehicles, Systems, Businesses, Shop
+-- =====================================================================
+
+-- taie un text ca sa incapa intr-o latime (pentru carduri)
+function HH_UI.fit(text, w)
+    if imgui.CalcTextSize(text).x <= w then return text end
+    local s = text
+    while #s > 1 and imgui.CalcTextSize(s .. "..").x > w do s = s:sub(1, -2) end
+    return s .. ".."
+end
+
+-- ---------- iconite si descrieri scurte ----------
+HH_UI.SEC = {
+    sys = {
+        { "flag",      "Misiuni de la NPC-uri, cu bani si Mission Points",       "NPC missions with money and Mission Points" },
+        { "shield",    "Bunker: locatii, upgrade-uri, productie si tier-uri",   "Bunker: locations, upgrades, production and tiers" },
+        { "trophy",    "Obiectivul zilnic comun al jobs-urilor si premiile",     "The shared daily jobs goal and its rewards" },
+        { "gift",      "Cufarul zilnic cu premii pe ore jucate (/reward)",        "Daily chest with rewards for hours played (/reward)" },
+        { "gem",       "Upgrade, reroll si fuziune pentru skinuri speciale",      "Upgrade, reroll and fusion for special skins" },
+        { "users",     "Activitati care dau XP si beneficiile pe nivel de clan",  "Activities that give XP and clan level benefits" },
+        { "bomb",      "Jaful de ATM: cerinte, cod, evadare si premii",          "ATM robbery: requirements, code, escape and rewards" },
+        { "mask",      "Jafuri solo: tinte, timpi si recompense",                 "Solo robberies: targets, timers and rewards" },
+        { "users",     "Jafuri in echipa: roluri, etape si castiguri",            "Team robberies: roles, stages and earnings" },
+        { "bolt",      "Evadarea din inchisoare si punctele de evadare",          "Escaping from jail and escape points" },
+        { "gavel",     "Inchisoarea: timpi, reguli si eliberare",                 "Jail: times, rules and release" },
+        { "user",      "Skinurile disponibile pentru fiecare factiune",           "The skins available for each faction" },
+        { "book",      "Licentele: preturi, cerinte si unde le obtii",            "Licenses: prices, requirements and where to get them" },
+        { "list",      "Nivelurile minime pentru joburi, factiuni si sisteme",    "Minimum levels for jobs, factions and systems" },
+        { "users",     "Sistemul de invitatii si recompensele lui",               "The referral system and its rewards" },
+        { "wallet",    "Seiful personal: capacitate si utilizare",                "The personal safebox: capacity and use" },
+        { "car",       "Vehiculele primite in tutorial, pe niveluri",             "Vehicles you get in the tutorial, by level" },
+        { "coins",     "Preturi de baza: combustibil, arme, bauturi, obiecte",    "Base prices: fuel, weapons, drinks, items" },
+        { "warn",      "Amenzile si sanctiunile pentru fiecare abatere",          "Fines and penalties for each offence" },
+        { "cart",      "Magazinul Trader din LV: ce cumperi si cu ce",            "The LV Trader shop: what you buy and with what" },
+        { "clock",     "Ce primesti la fiecare PayDay si cum se calculeaza",      "What you get on every PayDay and how it's calculated" },
+    },
+    biz = {
+        { "building",  "Banci: dobanzi, taxe si venituri",                        "Banks: interest, fees and income" },
+        { "truck",     "Benzinarii: combustibil, preturi si profit",              "Gas stations: fuel, prices and profit" },
+        { "cart",      "Magazine 24/7: produse si venituri",                      "24/7 stores: products and income" },
+        { "home",      "Fast food-uri: meniuri si venituri",                      "Fast food places: menus and income" },
+        { "user",      "Magazine de haine si skinuri",                            "Clothing and skin stores" },
+        { "crosshairs","Magazine de arme: preturi si venituri",                   "Gun shops: prices and income" },
+        { "star",      "Cluburi si baruri: bauturi si venituri",                  "Clubs and bars: drinks and income" },
+        { "home",      "Restaurante: meniuri si venituri",                        "Restaurants: menus and income" },
+        { "palette",   "Pay'n'Spray: reparatii si vopsire",                       "Pay'n'Spray: repairs and paint" },
+        { "tools",     "Tuning-uri: piese si venituri",                           "Tuning shops: parts and income" },
+        { "trophy",    "Arene: evenimente si venituri",                           "Arenas: events and income" },
+        { "bullhorn",  "CNN: anunturi si stiri",                                  "CNN: ads and news" },
+        { "key",       "Rent: inchirieri de vehicule",                            "Rent: vehicle rentals" },
+        { "hammer",    "Arme albe: preturi si venituri",                          "Melee weapons: prices and income" },
+        { "gift",      "Sex shop-uri: produse si venituri",                       "Sex shops: products and income" },
+        { "coins",     "Cazinou de poker: mese si venituri",                      "Poker casino: tables and income" },
+        { "shield",    "Asigurari auto: preturi si acoperire",                    "Car insurance: prices and coverage" },
+        { "crosshairs","Arena PubG: meciuri si venituri",                         "PubG arena: matches and income" },
+        { "palette",   "Car Color: culori pentru vehicule",                       "Car Color: vehicle colors" },
+        { "list",      "Alte afaceri de pe server",                               "Other businesses on the server" },
+    },
+    shop = {
+        { "star",      "Beneficiile contului Premium si pretul",                  "Premium account benefits and price" },
+        { "list",      "Voucherele disponibile in /shop",                         "Vouchers available in /shop" },
+        { "gem",       "Cum cumperi Gold si la ce pret",                          "How to buy Gold and at what price" },
+        { "car",       "Vehiculele care se cumpara cu Gold",                      "Vehicles you buy with Gold" },
+        { "palette",   "Culori ascunse pentru vehicule",                          "Hidden colors for vehicles" },
+        { "car",       "Un loc in plus pentru vehicule personale",                "An extra personal vehicle slot" },
+        { "sync",      "Resetarea kilometrajului unui vehicul",                   "Resetting a vehicle's mileage" },
+        { "crown",     "Vehiculul VIP si ce ofera",                               "The VIP car and what it offers" },
+        { "clock",     "Varsta vehiculului si cum o schimbi",                     "Vehicle age and how to change it" },
+        { "comment",   "Text 3D deasupra vehiculului",                            "3D text above your vehicle" },
+        { "star",      "Un loc in plus la favorite",                              "An extra favorite slot" },
+        { "palette",   "Placute de inmatriculare colorate",                       "Colored license plates" },
+        { "home",      "Interioare pentru case",                                  "House interiors" },
+        { "home",      "Garaj pentru casa",                                       "A garage for your house" },
+        { "users",     "Infiintarea unui clan",                                   "Creating a clan" },
+        { "flag",      "Schimbarea numelui si tag-ului de clan",                  "Changing the clan name and tag" },
+        { "palette",   "Culoarea clanului",                                       "The clan color" },
+        { "map",       "Revendicarea unui HQ pentru clan",                        "Claiming a clan HQ" },
+        { "building",  "Interioare pentru HQ-ul de clan",                         "Interiors for the clan HQ" },
+        { "undo",      "Stergerea pedepsei de factiune",                          "Clearing a faction punishment" },
+        { "user",      "Schimbarea nickname-ului",                                "Changing your nickname" },
+        { "warn",      "Stergerea unui avertisment",                              "Clearing a warning" },
+        { "sync",      "Schimbarea sexului personajului",                         "Changing your character's sex" },
+        { "wallet",    "Seiful personal (Safebox)",                               "The personal safebox" },
+        { "trophy",    "Maratonul si recompensele lui",                           "The marathon and its rewards" },
+        { "headset",   "Frecventa privata pentru statii radio",                   "A private radio frequency" },
+        { "crown",     "Contul VIP si beneficiile lui",                           "The VIP account and its benefits" },
+    },
+}
+
+function HH_UI.secInfo(kind, idx)
+    local t = HH_UI.SEC[kind] and HH_UI.SEC[kind][idx]
+    if not t then return "list", "" end
+    return t[1], (iniData.settings.lang == 0) and t[2] or t[3]
+end
+
+-- lista din stanga (order = ordinea afisarii, optional)
+function HH_UI.secNav(kind, names, selected, order)
+    local clicked
+    order = order or {}
+    local n = #order > 0 and #order or #names
+    for k = 1, n do
+        local idx = order[k] or k
+        local icon = HH_UI.secInfo(kind, idx)
+        if imgui.hhNavItem("##secnav_" .. kind .. idx, imgui.ico(icon), names[idx] or "?", selected == idx, 32) then
+            clicked = idx
+        end
+    end
+    return clicked
+end
+
+-- pagina de start a sectiunii: carduri pentru fiecare element
+function HH_UI.secGrid(kind, title, icon, sub, names, order)
+    HH_UI.prettyStop()
+    HH_UI.fullOpen = false
+    local V2 = imgui.ImVec2
+    local a = HH_UI.getAccent()
+    local t = imgui.GetStyle().Colors[imgui.Col.Text]
+    imgui.SetWindowFontScale(1.3)
+    imgui.Text(imgui.pre(icon) .. title)
+    imgui.SetWindowFontScale(1.0)
+    imgui.TextDisabled(sub)
+    imgui.Spacing()
+    order = order or {}
+    local n = #order > 0 and #order or #names
+    local sp = imgui.GetStyle().ItemSpacing.x
+    local cols = 3
+    local tw = math.floor((imgui.GetContentRegionAvail().x - sp * (cols - 1)) / cols)
+    local th, fs = 62, imgui.GetFontSize()
+    local clicked
+    for k = 1, n do
+        local idx = order[k] or k
+        if (k - 1) % cols ~= 0 then imgui.SameLine() end
+        local p = imgui.GetCursorScreenPos()
+        if imgui.InvisibleButton("##sectile_" .. kind .. idx, V2(math.max(tw, 1), th)) then clicked = idx end
+        local hov = imgui.IsItemHovered(0)
+        local dl = imgui.GetWindowDrawList()
+        local rnd = math.max(imgui.GetStyle().FrameRounding, 6)
+        dl:AddRectFilled(p, V2(p.x + tw, p.y + th), HH_UI.u32(a.x, a.y, a.z, hov and 0.20 or 0.08), rnd)
+        dl:AddRect(p, V2(p.x + tw, p.y + th), HH_UI.u32(a.x, a.y, a.z, hov and 0.70 or 0.22), rnd, 15, 1.0)
+        local ic, desc = HH_UI.secInfo(kind, idx)
+        local ix = p.x + 12
+        local icS = imgui.ico(ic)
+        if icS ~= "" then
+            dl:AddRectFilled(V2(ix, p.y + (th - 34) * 0.5), V2(ix + 34, p.y + (th + 34) * 0.5), HH_UI.u32(a.x, a.y, a.z, 0.25), 8)
+            dl:AddText(V2(ix + (34 - fs) * 0.5, p.y + (th - fs) * 0.5), HH_UI.u32(a.x, a.y, a.z, 1), icS)
+            ix = ix + 46
+        end
+        local tw2 = p.x + tw - ix - 10
+        dl:AddText(V2(ix, p.y + th * 0.5 - fs - 1), HH_UI.u32(t.x, t.y, t.z, 1), HH_UI.fit(names[idx] or "?", tw2))
+        dl:AddText(V2(ix, p.y + th * 0.5 + 2), HH_UI.u32(t.x, t.y, t.z, 0.5), HH_UI.fit(desc, tw2))
+    end
+    return clicked
+end
+
+-- antetul unei pagini (deasupra continutului original)
+function HH_UI.secHeader(kind, idx, name)
+    local V2 = imgui.ImVec2
+    local a = HH_UI.getAccent()
+    local icon, desc = HH_UI.secInfo(kind, idx)
+    local dl = imgui.GetWindowDrawList()
+    local p = imgui.GetCursorScreenPos()
+    local s, fs = 46, imgui.GetFontSize()
+    dl:AddRectFilled(p, V2(p.x + s, p.y + s), HH_UI.u32(a.x, a.y, a.z, 0.95), 10)
+    local ic = imgui.ico(icon)
+    if ic ~= "" then
+        imgui.SetWindowFontScale(1.35)
+        local f2 = imgui.GetFontSize()
+        dl:AddText(V2(p.x + (s - f2) * 0.5, p.y + (s - f2) * 0.5), HH_UI.u32(0, 0, 0, 0.85), ic)
+        imgui.SetWindowFontScale(1.0)
+    end
+    imgui.Dummy(V2(s, s))
+    imgui.SameLine(0, 14)
+    imgui.BeginGroup()
+        imgui.SetWindowFontScale(1.35)
+        imgui.Text(HH_UI.safe(name or ""))
+        imgui.SetWindowFontScale(1.0)
+        imgui.TextDisabled(HH_UI.safe(desc))
+    imgui.EndGroup()
+    imgui.Spacing()
+    imgui.Separator()
+    imgui.Spacing()
+    HH_UI.prettyStart()
+end
+
+-- ---------- VEHICLES ----------
+HH_UI.veh = { cat = 0, q = imgui.new.char[64](""), sort = 1, map = nil }
+
+function HH_UI.vehNum(s)
+    return tonumber((tostring(s or ""):gsub("[^%d]", ""))) or 0
+end
+
+function HH_UI.vehMap(data)
+    if HH_UI.veh.map then return HH_UI.veh.map end
+    local m = {}
+    for _, v in ipairs(data) do m[v.Name] = v end
+    HH_UI.veh.map = m
+    return m
+end
+
+function HH_UI.vehDetail(v, isRO)
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local a = HH_UI.getAccent()
+    local sp = imgui.GetStyle().ItemSpacing.x
+    imgui.BeginChild("VehDetailCard", V2(0, 60), true)
+        -- antet
+        local dl = imgui.GetWindowDrawList()
+        local p = imgui.GetCursorScreenPos()
+        local s, fs = 46, imgui.GetFontSize()
+        dl:AddRectFilled(p, V2(p.x + s, p.y + s), HH_UI.u32(a.x, a.y, a.z, 0.95), 10)
+        local ic = imgui.ico("car")
+        if ic ~= "" then dl:AddText(V2(p.x + (s - fs) * 0.5, p.y + (s - fs) * 0.5), HH_UI.u32(0, 0, 0, 0.85), ic) end
+        imgui.Dummy(V2(s, s))
+        imgui.SameLine(0, 14)
+        imgui.BeginGroup()
+            imgui.SetWindowFontScale(1.4)
+            imgui.Text(HH_UI.safe(v.Name))
+            imgui.SetWindowFontScale(1.0)
+            imgui.TextDisabled(HH_UI.safe((isRO and "Model real: " or "Real model: ") .. (v.Model or "-")))
+        imgui.EndGroup()
+        imgui.SameLine(imgui.GetWindowWidth() - 40)
+        if imgui.Button(imgui.ico("times") ~= "" and (imgui.ico("times") .. "##vehclose") or "X##vehclose", V2(28, 28)) then
+            selected_vehicle_name = ""
+        end
+        imgui.Spacing()
+
+        -- cifre
+        local price = HH_UI.vehNum(v.Price)
+        local stats = {}
+        if price > 0 then
+            stats[#stats + 1] = { "coins", (price > 20000000) and (isRO and "Pret Kelton" or "Kelton price") or (isRO and "Pret Dealership" or "Dealership price"), v.Price }
+        end
+        if v.Gold and v.Gold ~= "N/A" then stats[#stats + 1] = { "gem", isRO and "Pret Gold" or "Gold price", v.Gold } end
+        stats[#stats + 1] = { "bolt", isRO and "Viteza maxima" or "Top speed", v.Speed or "-" }
+        stats[#stats + 1] = { "users", isRO and "Locuri" or "Seats", v.Seats or "-" }
+        local n = #stats
+        local w = math.floor((imgui.GetContentRegionAvail().x - sp * (n - 1)) / n)
+        for i, st in ipairs(stats) do
+            if i > 1 then imgui.SameLine() end
+            HH_UI.jobStat("vehstat_" .. i, (i == n) and 0 or w, st[1], st[2], st[3])
+        end
+
+        -- returnari si tuning
+        local rows = {}
+        if price > 0 and price <= 20000000 then
+            rows[#rows + 1] = { isRO and "Returnare Dealership (60%)" or "Dealership refund (60%)", "$" .. HH_UI.num(math.floor(price * 0.6)) }
+        end
+        local pg = HH_UI.vehNum(v.Price_Gold)
+        if pg > 0 then
+            rows[#rows + 1] = { isRO and "Pret in bani (varianta Gold)" or "Cash price (Gold version)", v.Price_Gold }
+            rows[#rows + 1] = { isRO and "Returnare Dealership Gold (40%)" or "Dealership Gold refund (40%)", "$" .. HH_UI.num(math.floor(pg * 0.4)) }
+        end
+        rows[#rows + 1] = { isRO and "Tuning" or "Tuning", v.Tune or "-" }
+        imgui.Spacing()
+        for _, r in ipairs(rows) do
+            imgui.TextDisabled(HH_UI.safe(r[1]))
+            imgui.SameLine(260)
+            imgui_real.TextColored(V4(a.x, a.y, a.z, 1), HH_UI.safe(r[2]))
+        end
+        if v.Source and v.Source ~= "" then
+            imgui.Spacing()
+            imgui_real.TextColored(V4(a.x, a.y, a.z, 1), imgui.pre("info") .. (isRO and "Unde il gasesti" or "Where to get it"))
+            imgui.PushTextWrapPos(0)
+            imgui.Text(HH_UI.safe(v.Source))
+            imgui.PopTextWrapPos()
+        elseif v.Price and (v.Price:find("0.000.000") or v.Price:find("25.000.000") or v.Price:find("30.000.000")) then
+            imgui.Spacing()
+            imgui.TextDisabled(isRO and "Vehicul premium: se cumpara de pe website (Ticket Kelton)." or "Premium vehicle: bought from the website (Kelton Ticket).")
+        end
+
+        -- comenzi rapide
+        local slug = v.Name:lower():gsub("[^%w]", "")
+        imgui.Spacing()
+        imgui.PushStyleColor(imgui.Col.Button, V4(a.x, a.y, a.z, 0.15))
+        imgui.PushStyleColor(imgui.Col.ButtonHovered, V4(a.x, a.y, a.z, 0.35))
+        imgui.PushStyleColor(imgui.Col.ButtonActive, V4(a.x, a.y, a.z, 0.55))
+        if imgui.Button(imgui.pre("bullhorn") .. "/an" .. slug .. "##vehan") then HH_UI.toChat("/an" .. slug) end
+        imgui.SameLine()
+        if imgui.Button(imgui.pre("info") .. "." .. slug .. "##vehdot") then HH_UI.toChat("." .. slug) end
+        imgui.PopStyleColor(3)
+    imgui.EndChild()
+end
+
+function HH_UI.renderVehicles(cats, data)
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local isRO = (iniData.settings.lang == 0)
+    local a = HH_UI.getAccent()
+    local map = HH_UI.vehMap(data)
+    local st = HH_UI.veh
+
+    -- categorii (pastile)
+    local labels = { isRO and "Toate" or "All" }
+    local total = 0
+    for _, c in ipairs(cats) do total = total + #c.items end
+    labels[1] = labels[1] .. " (" .. total .. ")"
+    for _, c in ipairs(cats) do labels[#labels + 1] = c.name .. " (" .. #c.items .. ")" end
+    for i, l in ipairs(labels) do
+        if i > 1 then imgui.SameLine() end
+        if imgui.GetCursorPosX() + imgui.CalcTextSize(l).x + 30 > imgui.GetWindowWidth() then imgui.NewLine() end
+        if HH_SET.pill(l .. "##vcat" .. i, st.cat == i - 1, V2(0, 28)) then
+            st.cat = i - 1
+        end
+    end
+    imgui.Spacing()
+
+    -- cautare + sortare
+    local sorts = { isRO and "Nume" or "Name", isRO and "Viteza" or "Speed", isRO and "Pret" or "Price" }
+    imgui.PushItemWidth(-(3 * 80 + 40))
+    imgui.InputTextWithHint("##vehq", imgui.pre("search") .. (isRO and "Cauta vehicul sau model real..." or "Search vehicle or real model..."), st.q, 64)
+    imgui.PopItemWidth()
+    for i, s in ipairs(sorts) do
+        imgui.SameLine()
+        if HH_SET.pill(s .. "##vsort" .. i, st.sort == i, V2(76, 0)) then st.sort = i end
+    end
+    imgui.Spacing()
+
+    -- detaliile vehiculului ales
+    local sel = selected_vehicle_name ~= "" and map[selected_vehicle_name]
+    if sel then HH_UI.vehDetail(sel, isRO) imgui.Spacing() end
+
+    -- lista
+    local q = ffi.string(st.q):lower()
+    local list = {}
+    for ci, c in ipairs(cats) do
+        if st.cat == 0 or st.cat == ci then
+            for _, n in ipairs(c.items) do
+                local v = map[n]
+                if v and (q == "" or n:lower():find(q, 1, true) or (v.Model or ""):lower():find(q, 1, true)) then
+                    list[#list + 1] = { v = v, cat = c.name, spd = HH_UI.vehNum(v.Speed), price = HH_UI.vehNum(v.Price) }
+                end
+            end
+        end
+    end
+    if st.sort == 1 then table.sort(list, function(x, y) return x.v.Name < y.v.Name end)
+    elseif st.sort == 2 then table.sort(list, function(x, y) return x.spd > y.spd end)
+    else table.sort(list, function(x, y) return x.price > y.price end) end
+
+    local maxSpd = 1
+    for _, it in ipairs(list) do if it.spd > maxSpd then maxSpd = it.spd end end
+
+    imgui.TextDisabled(#list .. (isRO and " vehicule" or " vehicles"))
+    imgui.BeginChild("VehListArea", V2(0, 0), false)
+        local w = imgui.GetContentRegionAvail().x
+        local fs = imgui.GetFontSize()
+        local t = imgui.GetStyle().Colors[imgui.Col.Text]
+        local h = fs + 14
+        for i, it in ipairs(list) do
+            local p = imgui.GetCursorScreenPos()
+            if imgui.InvisibleButton("##vrow" .. i, V2(math.max(w, 1), h)) then
+                selected_vehicle_name = it.v.Name
+            end
+            local hov = imgui.IsItemHovered(0)
+            local on = selected_vehicle_name == it.v.Name
+            local dl = imgui.GetWindowDrawList()
+            if on or hov then
+                dl:AddRectFilled(p, V2(p.x + w, p.y + h), HH_UI.u32(a.x, a.y, a.z, on and 0.22 or 0.10), 5)
+            elseif i % 2 == 1 then
+                dl:AddRectFilled(p, V2(p.x + w, p.y + h), HH_UI.u32(1, 1, 1, 0.03), 5)
+            end
+            if on then dl:AddRectFilled(V2(p.x, p.y + 4), V2(p.x + 3, p.y + h - 4), HH_UI.u32(a.x, a.y, a.z, 1), 2) end
+            local ty = p.y + (h - fs) * 0.5
+            local c1, c2, c3 = math.floor(w * 0.22), math.floor(w * 0.30), math.floor(w * 0.26)
+            dl:AddText(V2(p.x + 10, ty), HH_UI.u32(t.x, t.y, t.z, 1), HH_UI.fit(it.v.Name, c1 - 14))
+            dl:AddText(V2(p.x + c1, ty), HH_UI.u32(t.x, t.y, t.z, 0.55), HH_UI.fit(it.v.Model or "", c2 - 10))
+            -- bara de viteza
+            local bx, bw, by = p.x + c1 + c2, c3 - 70, p.y + (h - 8) * 0.5
+            dl:AddRectFilled(V2(bx, by), V2(bx + bw, by + 8), HH_UI.u32(0, 0, 0, 0.35), 4)
+            dl:AddRectFilled(V2(bx, by), V2(bx + math.max(bw * it.spd / maxSpd, 8), by + 8), HH_UI.u32(a.x, a.y, a.z, 0.9), 4)
+            dl:AddText(V2(bx + bw + 8, ty), HH_UI.u32(a.x, a.y, a.z, 1), it.spd .. " km/h")
+            local pr = (it.price > 0) and it.v.Price or ((it.v.Gold and it.v.Gold ~= "N/A") and it.v.Gold or "-")
+            local pw = imgui.CalcTextSize(pr).x
+            dl:AddText(V2(p.x + w - pw - 10, ty), HH_UI.u32(0.36, 0.86, 0.5, 1), pr)
+        end
+    imgui.EndChild()
+end
+
+-- =====================================================================
+-- [ CONTINUT FRUMOS ] pentru Systems / Businesses / Shop:
+-- titlurile cu majuscule devin antete curate, "Cheie: valoare" primeste
+-- cheia colorata, notele primesc iconita. Activ doar pe aceste pagini.
+-- =====================================================================
+HH_UI.prettyOn = false
+HH_UI.pp = { first = true, skipSep = false }
+HH_UI.ppRaw = {
+    TextColored = imgui.TextColored, Separator = imgui.Separator, BulletText = imgui.BulletText,
+    Text = imgui.Text, TextWrapped = imgui.TextWrapped, TextDisabled = imgui.TextDisabled,
+}
+HH_UI.ppKeep = { ATM = 1, PD = 1, MP = 1, HQ = 1, XP = 1, LS = 1, LV = 1, SF = 1, VIP = 1, CNN = 1, NPC = 1,
+    ID = 1, KM = 1, RP = 1, SMS = 1, GPS = 1, UI = 1, AFK = 1, HP = 1, TV = 1, PNS = 1, LVL = 1, RO = 1, EN = 1,
+    PUBG = 1, DJ = 1, FBI = 1, SWAT = 1, KAC = 1, AK = 1, SD = 1, MP5 = 1, M4 = 1, OG = 1, II = 1, III = 1, IV = 1 }
+
+function HH_UI.prettyStart()
+    HH_UI.prettyOn = true
+    HH_UI.pp.first = true
+    HH_UI.pp.skipSep = false
+end
+function HH_UI.prettyStop() HH_UI.prettyOn = false end
+
+function HH_UI.ppInColumns()
+    local ok, n = pcall(imgui_real.GetColumnsCount)
+    return ok and n and n > 1
+end
+
+-- scoate iconita din fata (glifa FA de 3 octeti + 2 spatii) si semnele decorative
+function HH_UI.ppClean(t)
+    local s, icon = t, ""
+    local ic = s:match("^([\224-\239][\128-\191][\128-\191])%s%s")
+    if ic then icon = ic; s = s:sub(#ic + 3) end
+    s = s:gsub("^%s+", ""):gsub("%s+$", "")
+    s = s:gsub("^%-+%s*", ""):gsub("%s*%-+$", "")
+    s = s:gsub("^>+%s*", ""):gsub("%s*<+$", "")
+    s = s:gsub("%s*:$", "")
+    return icon, s
+end
+
+function HH_UI.ppIsHeader(t)
+    if #t > 80 or t:find("\n") then return false end
+    if t:find("^%s*%-%-%-") or t:find("^%s*>>>") or t:find("<<<%s*$") then return true end
+    local core = t:gsub("[\128-\255]", "")
+    if core:find("^%s*%[%d+%]") then return true end
+    local letters = core:gsub("[^%a]", "")
+    local lower = select(2, letters:gsub("%l", ""))
+    return #letters >= 4 and (lower == 0 or (lower == 1 and #letters >= 8))
+end
+
+-- "REGULI SI COMENZI" -> "Reguli si comenzi" (pastreaza abrevierile); "R O B - A T M" -> "Rob - ATM"
+function HH_UI.ppCase(s)
+    local letters = s:gsub("[^%a]", "")
+    if select(2, letters:gsub("%l", "")) > 1 then return s end
+    if s:find("^%a %a %a") then s = s:gsub("(%a) (%f[%a])", "%1") end
+    local first = true
+    return (s:gsub("(%w+)", function(w)
+        local up = w:upper()
+        if HH_UI.ppKeep[up] then first = false; return up end
+        if not w:find("%a") then return w end
+        local r = w:lower()
+        if first then r = r:sub(1, 1):upper() .. r:sub(2); first = false end
+        return r
+    end))
+end
+
+function HH_UI.ppHeader(t)
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local icon, s = HH_UI.ppClean(t)
+    s = HH_UI.ppCase(s)
+    HH_UI.pp.skipSep = true
+    if s == "" then return end
+    local a = HH_UI.getAccent()
+    imgui.Spacing()
+    local dl = imgui.GetWindowDrawList()
+    local p = imgui.GetCursorScreenPos()
+    local fs = imgui.GetFontSize()
+    dl:AddRectFilled(V2(p.x, p.y + 1), V2(p.x + 3, p.y + fs + 3), HH_UI.u32(a.x, a.y, a.z, 1), 2)
+    imgui.SetCursorScreenPos(V2(p.x + 11, p.y))
+    HH_UI.ppRaw.TextColored(V4(a.x, a.y, a.z, 1), (icon ~= "" and (icon .. "  ") or "") .. s)
+    local w = imgui.GetContentRegionAvail().x
+    local p2 = imgui.GetCursorScreenPos()
+    pcall(function()
+        dl:AddRectFilledMultiColor(V2(p.x, p2.y), V2(p.x + w, p2.y + 1),
+            HH_UI.u32(a.x, a.y, a.z, 0.55), HH_UI.u32(a.x, a.y, a.z, 0), HH_UI.u32(a.x, a.y, a.z, 0), HH_UI.u32(a.x, a.y, a.z, 0.55))
+    end)
+    imgui.Dummy(V2(1, 4))
+end
+
+-- "Cheie: valoare" -> cheia colorata
+function HH_UI.ppKV(t, bullet)
+    if type(t) ~= "string" or t:find("\n") then return false end
+    local k, v = t:match("^([^:]-):%s+(.+)$")
+    if not k or #k < 2 or #k > 32 or not k:find("%a") or k:find("http") then return false end
+    local a = HH_UI.getAccent()
+    if bullet then imgui.Bullet() end
+    HH_UI.ppRaw.TextColored(imgui.ImVec4(a.x, a.y, a.z, 1), k .. ":")
+    imgui.SameLine(0, 6)
+    imgui.PushTextWrapPos(0)
+    imgui_real.Text(v)
+    imgui.PopTextWrapPos()
+    return true
+end
+
+function imgui.TextColored(col, t, ...)
+    if HH_UI.prettyOn and type(t) == "string" and select("#", ...) == 0 and not HH_UI.ppInColumns() then
+        if HH_UI.ppIsHeader(t) then
+            if HH_UI.pp.first then          -- primul titlu repeta numele din antet
+                HH_UI.pp.first = false
+                HH_UI.pp.skipSep = true
+                return
+            end
+            return HH_UI.ppHeader(t)
+        end
+        HH_UI.pp.first = false
+        HH_UI.pp.skipSep = false
+    end
+    return HH_UI.ppRaw.TextColored(col, t, ...)
+end
+
+function imgui.Separator()
+    if HH_UI.prettyOn and HH_UI.pp.skipSep then
+        HH_UI.pp.skipSep = false
+        return
+    end
+    return HH_UI.ppRaw.Separator()
+end
+
+function imgui.BulletText(t, ...)
+    if HH_UI.prettyOn and select("#", ...) == 0 and not HH_UI.ppInColumns() then
+        HH_UI.pp.first = false; HH_UI.pp.skipSep = false
+        if HH_UI.ppKV(t, true) then return end
+    end
+    return HH_UI.ppRaw.BulletText(t, ...)
+end
+
+function imgui.Text(t, ...)
+    if HH_UI.prettyOn and select("#", ...) == 0 and not HH_UI.ppInColumns() then
+        HH_UI.pp.first = false; HH_UI.pp.skipSep = false
+        if HH_UI.ppKV(t, false) then return end
+    end
+    return HH_UI.ppRaw.Text(t, ...)
+end
+
+function imgui.TextWrapped(t, ...)
+    if HH_UI.prettyOn and select("#", ...) == 0 and not HH_UI.ppInColumns() then
+        HH_UI.pp.first = false; HH_UI.pp.skipSep = false
+        if HH_UI.ppKV(t, false) then return end
+    end
+    return HH_UI.ppRaw.TextWrapped(t, ...)
+end
+
+function imgui.TextDisabled(t, ...)
+    if HH_UI.prettyOn and type(t) == "string" and select("#", ...) == 0 and not HH_UI.ppInColumns()
+       and (t:find("^Nota") or t:find("^Note") or t:find("^Atentie") or t:find("^%*")) then
+        local a = HH_UI.getAccent()
+        local ic = imgui.ico("info")
+        if ic ~= "" then
+            HH_UI.ppRaw.TextColored(imgui.ImVec4(a.x, a.y, a.z, 1), ic)
+            imgui.SameLine(0, 8)
+        end
+        imgui.PushTextWrapPos(0)
+        HH_UI.ppRaw.TextDisabled(t)
+        imgui.PopTextWrapPos()
+        return
+    end
+    return HH_UI.ppRaw.TextDisabled(t, ...)
+end
+
+-- =====================================================================
+-- [ PAGINI v3 ] Systems / Businesses / Shop in acelasi stil ca Jobs:
+-- antet, cifre importante, bare, comenzi rapide, de retinut si
+-- "Toate detaliile" (continutul original, intr-o zona proprie)
+-- =====================================================================
+HH_UI.fullOpen = false
+HH_UI.fullChild = false
+
+function HH_UI.secHead(kind, idx, name, desc)
+    local V2 = imgui.ImVec2
+    local a = HH_UI.getAccent()
+    local icon = HH_UI.secInfo(kind, idx)
+    local dl = imgui.GetWindowDrawList()
+    local p = imgui.GetCursorScreenPos()
+    local s = 48
+    dl:AddRectFilled(p, V2(p.x + s, p.y + s), HH_UI.u32(a.x, a.y, a.z, 0.95), 10)
+    local ic = imgui.ico(icon)
+    if ic ~= "" then
+        imgui.SetWindowFontScale(1.4)
+        local f2 = imgui.GetFontSize()
+        dl:AddText(V2(p.x + (s - f2) * 0.5, p.y + (s - f2) * 0.5), HH_UI.u32(0, 0, 0, 0.85), ic)
+        imgui.SetWindowFontScale(1.0)
+    end
+    imgui.Dummy(V2(s, s))
+    imgui.SameLine(0, 14)
+    imgui.BeginGroup()
+        imgui.SetWindowFontScale(1.4)
+        imgui.Text(HH_UI.safe(name or ""))
+        imgui.SetWindowFontScale(1.0)
+        imgui.PushTextWrapPos(0)
+        imgui.TextDisabled(HH_UI.safe(desc or ""))
+        imgui.PopTextWrapPos()
+    imgui.EndGroup()
+    imgui.Spacing()
+end
+
+function HH_UI.specPage(kind, idx, name)
+    HH_UI.prettyStop()
+    HH_UI.fullOpen, HH_UI.fullChild = false, false
+    local isRO = (iniData.settings.lang == 0)
+    local L = function(pair) return isRO and pair[1] or pair[2] end
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local a = HH_UI.getAccent()
+    local sp = imgui.GetStyle().ItemSpacing.x
+    local spec = HH_UI.SPEC[kind] and HH_UI.SPEC[kind][idx]
+    local _, sdesc = HH_UI.secInfo(kind, idx)
+    HH_UI.secHead(kind, idx, name, spec and spec.desc and L(spec.desc) or sdesc)
+
+    if not spec then   -- fara date structurate: continutul original direct
+        imgui.Separator()
+        HH_UI.fullOpen = true
+        HH_UI.prettyStart()
+        return
+    end
+
+    -- cifre importante
+    if spec.stats then
+        local n = #spec.stats
+        local w = math.floor((imgui.GetContentRegionAvail().x - sp * (n - 1)) / n)
+        for i, st in ipairs(spec.stats) do
+            if i > 1 then imgui.SameLine() end
+            HH_UI.jobStat("secstat_" .. kind .. idx .. "_" .. i, (i == n) and 0 or w, st[1], isRO and st[2] or st[3], isRO and st[4] or st[5])
+        end
+    end
+
+    -- bare
+    if spec.bars then
+        HH_UI.h2Section("coins", HH_UI.safe(L(spec.bars.t)))
+        local mx = 0
+        for _, r in ipairs(spec.bars.rows) do if r[3] > mx then mx = r[3] end end
+        local rows = {}
+        for _, r in ipairs(spec.bars.rows) do
+            local disp = isRO and r[4] or r[5]
+            if not disp then
+                disp = (spec.bars.fmt == "$") and ("$" .. HH_UI.num(r[3])) or tostring(r[3])
+            end
+            rows[#rows + 1] = { isRO and r[1] or r[2], mx > 0 and (r[3] / mx) or 0, disp }
+        end
+        HH_UI.barList(rows, V4(0.36, 0.86, 0.50, 1))
+    end
+
+    -- comenzi rapide
+    if spec.cmds then
+        HH_UI.h2Section("terminal", isRO and "Comenzi" or "Commands")
+        imgui.PushStyleColor(imgui.Col.Button, V4(a.x, a.y, a.z, 0.15))
+        imgui.PushStyleColor(imgui.Col.ButtonHovered, V4(a.x, a.y, a.z, 0.35))
+        imgui.PushStyleColor(imgui.Col.ButtonActive, V4(a.x, a.y, a.z, 0.55))
+        for i, c in ipairs(spec.cmds) do
+            if i > 1 then imgui.SameLine() end
+            if imgui.Button(c .. "##seccmd_" .. kind .. idx .. "_" .. i) then HH_UI.toChat(c) end
+            if imgui.IsItemHovered(0) then imgui.SetTooltip(isRO and "Pune comanda in chat" or "Put the command in chat") end
+        end
+        imgui.PopStyleColor(3)
+    end
+
+    -- de retinut
+    if spec.facts then
+        HH_UI.h2Section("info", isRO and "De retinut" or "Good to know")
+        imgui.BeginChild("secfacts_" .. kind .. idx, V2(0, 40), true)
+            for _, f in ipairs(spec.facts) do
+                imgui.Bullet()
+                imgui.PushTextWrapPos(0)
+                imgui_real.Text(HH_UI.safe(L(f)))
+                imgui.PopTextWrapPos()
+            end
+        imgui.EndChild()
+    end
+
+    -- toate detaliile
+    imgui.Spacing()
+    HH_UI.fullOpen = imgui.CollapsingHeader(imgui.pre("list") .. (isRO and "Toate detaliile (ghidul complet)" or "All details (full guide)") .. "##secfull_" .. kind .. idx)
+    if HH_UI.fullOpen then
+        imgui.BeginChild("secfull_area_" .. kind .. idx, V2(0, math.max(520, imgui.GetWindowHeight() * 0.8)), false)
+        HH_UI.fullChild = true
+        HH_UI.prettyStart()
+    end
+end
+
+function HH_UI.specEnd()
+    if HH_UI.fullChild then
+        imgui.EndChild()
+        HH_UI.fullChild = false
+    end
+    HH_UI.prettyStop()
+end
+
+-- datele paginilor (cifrele sunt luate din ghidul complet al fiecarui element)
+HH_UI.SPEC = {
+    sys = {
+        [1] = { desc = {"Misiuni de la NPC-uri (Ryder, Dimitri, OG Loc) care dau bani si Mission Points. O misiune noua la 4 ore.", "NPC missions (Ryder, Dimitri, OG Loc) that pay money and Mission Points. A new mission every 4 hours."},
+          stats = {{"clock", "Cooldown", "Cooldown", "4 ore", "4 hours"}, {"coins", "Premiu maxim", "Max reward", "$15.000", "$15.000"}, {"star", "Mission Points maxim", "Max Mission Points", "5 MP", "5 MP"}, {"user", "Nivel minim", "Minimum level", "1", "1"}},
+          bars = { t = {"Premii pe misiune (bani)", "Rewards per mission (money)"}, fmt = "$", rows = {{"Ryder - Fura Jetpack-ul", "Ryder - Steal the jetpack", 15000, "$15.000 + 5 MP", "$15.000 + 5 MP"}, {"Ryder - Pachete de armament", "Ryder - Weapon packages", 5000, "$5.000 + 3 MP", "$5.000 + 3 MP"}, {"Ryder - Raid", "Ryder - Raid", 5000, "$5.000 + 3 MP", "$5.000 + 3 MP"}, {"Dimitri - Bucati de metal", "Dimitri - Metal parts", 15000, "$15.000 + 5 MP", "$15.000 + 5 MP"}, {"Dimitri - Naveta spatiala", "Dimitri - Space shuttle", 5000, "$5.000 + 3 MP", "$5.000 + 3 MP"}, {"Dimitri - Adu motoarele", "Dimitri - Bring the engines", 10000, "$10.000 + 4 MP", "$10.000 + 4 MP"}, {"Dimitri - Zbor pe Marte", "Dimitri - Flight to Mars", 15000, "$15.000 + 5 MP", "$15.000 + 5 MP"}, {"OG Loc - Fura discul", "OG Loc - Steal the disc", 15000, "$15.000 + 5 MP", "$15.000 + 5 MP"}, {"OG Loc - Prieteni noi", "OG Loc - New friends", 5000, "$5.000 + 3 MP", "$5.000 + 3 MP"}} },
+          facts = {{"Parasesti o misiune cu /leavemission, fara sa pornesti cooldown-ul.", "Leave a mission with /leavemission without starting the cooldown."}, {"Barcile si avioanele nu cer licenta; masinile cer permis. \"Fura discul\" cere nivel 5 si licenta de arme.", "Boats and planes need no license; cars need a driving license. \"Steal the disc\" needs level 5 and a gun license."}},
+          cmds = {"/leavemission"} },
+        [2] = { desc = {"Cumperi un bunker, il imbunatatesti si produci stoc pe care il vinzi. Proprietarul trebuie sa fie online.", "Buy a bunker, upgrade it and produce stock to sell. The owner must be online."},
+          stats = {{"map", "Cel mai ieftin (Basin SF)", "Cheapest (Basin SF)", "$1.000.000", "$1.000.000"}, {"coins", "Total cu upgrade-uri (LS)", "Total with upgrades (LS)", "$11.500.000", "$11.500.000"}, {"clock", "Productie maxima", "Max production", "1 / 10 min", "1 / 10 min"}, {"user", "Nivel minim", "Minimum level", "10", "10"}},
+          bars = { t = {"Pret total (bunker + upgrade-uri)", "Total price (bunker + upgrades)"}, fmt = "$", rows = {{"Basin (SF)", "Basin (SF)", 5.4e+06, "$5.400.000", "$5.400.000"}, {"Diablo (LV)", "Diablo (LV)", 8.7e+06, "$8.700.000", "$8.700.000"}, {"Blueberry (LS)", "Blueberry (LS)", 1.15e+07, "$11.500.000", "$11.500.000"}} },
+          facts = {{"Vanzare: $1.000 / unitate aproape (5 min) sau $2.000 departe (10 min). Ajutoarele primesc 10% bonus.", "Selling: $1,000 / unit nearby (5 min) or $2,000 far (10 min). Helpers get a 10% bonus."}, {"Viteza: 1 unitate / 20 min fara upgrade, 15 min cu Staff sau Echipament, 10 min cu ambele.", "Speed: 1 unit / 20 min without upgrades, 15 min with Staff or Equipment, 10 min with both."}, {"Tier-ul creste cu banii generati: Tier 10 la $250.000.000 (150 provizii, 150 stoc). Stocul se pierde la mutare.", "The tier grows with money generated: Tier 10 at $250,000,000 (150 supplies, 150 stock). Stock is lost when you move."}},
+          cmds = {"/buybunker"} },
+        [3] = { desc = {"Obiectivul zilnic comun al tuturor jucatorilor la joburi. La 100% se deblocheaza premiile zilei.", "The daily goal all players reach together through jobs. At 100% the day's rewards unlock."},
+          stats = {{"coins", "Bani", "Money", "$25.000 - $50.000", "$25.000 - $50.000"}, {"gem", "Gold", "Gold", "5 - 10", "5 - 10"}, {"star", "Respect Points", "Respect Points", "5 - 10", "5 - 10"}, {"trophy", "Bonus saptamanal", "Weekly bonus", "100 Gold", "100 Gold"}},
+          facts = {{"Resetare zilnic la 00:00. Detective, Lawyer si Craftsman nu se contorizeaza.", "Resets daily at 00:00. Detective, Lawyer and Craftsman don't count."}, {"Bonusul de 100 Gold: contribui la pragul individual in cel putin 5 din 7 zile. Resetare luni.", "The 100 Gold bonus: reach your personal threshold on at least 5 of 7 days. Resets on Monday."}},
+          cmds = {"/jobgoal"} },
+        [4] = { desc = {"Cufarul zilnic: premii pe tier-uri in functie de orele jucate real (fara AFK).", "The daily chest: tiered rewards based on real hours played (no AFK)."},
+          stats = {{"clock", "Resetare", "Reset", "23:00", "23:00"}, {"gift", "Tier maxim", "Max tier", "10", "10"}, {"gem", "Premiu Tier 10", "Tier 10 reward", "130 Gold", "130 Gold"}, {"star", "Bonus Tier 10", "Tier 10 bonus", "+1 sapt. Premium", "+1 week Premium"}},
+          bars = { t = {"Premii garantate", "Guaranteed rewards"}, fmt = "", rows = {{"Tier 5", "Tier 5", 50000, "$50.000", "$50.000"}, {"Tier 6", "Tier 6", 75000, "$75.000", "$75.000"}, {"Tier 7", "Tier 7", 190000, "90 Gold + $100.000", "90 Gold + $100.000"}, {"Tier 8", "Tier 8", 235000, "110 Gold + $125.000", "110 Gold + $125.000"}, {"Tier 9", "Tier 9", 270000, "120 Gold + $150.000", "120 Gold + $150.000"}, {"Tier 10", "Tier 10", 280000, "130 Gold + $150.000", "130 Gold + $150.000"}} },
+          facts = {{"Poti colecta maxim un tier pe zi. Reroll-ul e disponibil daca nu ai slot liber sau Premium.", "You can collect at most one tier per day. Reroll is available if you have no free slot or Premium."}, {"Cu Premium permanent, la Tier 10 primesti 75 Gold in loc de abonament.", "With permanent Premium, Tier 10 gives 75 Gold instead of the subscription."}},
+          cmds = {"/reward", "/premiu"} },
+        [5] = { desc = {"Skinurile speciale evolueaza Bronze -> Silver -> Platinum -> Diamond -> Onyx si primesc bonusuri.", "Special skins evolve Bronze -> Silver -> Platinum -> Diamond -> Onyx and gain bonuses."},
+          stats = {{"gem", "Tichet Diamond", "Diamond ticket", "800 Gold", "800 Gold"}, {"gem", "Tichet Onyx", "Onyx ticket", "1.000 Gold", "1.000 Gold"}, {"star", "Bonusuri Onyx", "Onyx bonuses", "4", "4"}, {"box", "Fragmente / tichet", "Fragments / ticket", "5", "5"}},
+          bars = { t = {"Cost upgrade (bani)", "Upgrade cost (money)"}, fmt = "", rows = {{"Bronze -> Silver", "Bronze -> Silver", 500000, "$500.000 + 50 MP", "$500.000 + 50 MP"}, {"Silver -> Platinum", "Silver -> Platinum", 500000, "$500.000 + 50 MP", "$500.000 + 50 MP"}, {"Platinum -> Diamond", "Platinum -> Diamond", 1e+06, "$1.000.000 + 100 MP", "$1.000.000 + 100 MP"}, {"Diamond -> Onyx", "Diamond -> Onyx", 2e+06, "$2.000.000 + 200 MP", "$2.000.000 + 200 MP"}, {"Fuziune Diamond", "Diamond fusion", 4e+06, "$4.000.000 + 400 MP", "$4.000.000 + 400 MP"}, {"Fuziune Onyx", "Onyx fusion", 6e+06, "$6.000.000 + 600 MP", "$6.000.000 + 600 MP"}} },
+          facts = {{"Bonusurile sunt active doar cat porti skinul. Reroll la Traderul Egiptean: $1.000.000 + 50 MP pe bonus.", "Bonuses only work while you wear the skin. Reroll at the Egyptian Trader: $1,000,000 + 50 MP per bonus."}, {"Raritati: Legendary (4 bonusuri >= 20%), Very Rare (3 >= 15%), Uncommon (2 >= 10%).", "Rarities: Legendary (4 bonuses >= 20%), Very Rare (3 >= 15%), Uncommon (2 >= 10%)."}} },
+        [6] = { desc = {"Clanul strange XP din activitatile membrilor si deblocheaza beneficii pana la nivelul 30.", "The clan earns XP from its members' activities and unlocks benefits up to level 30."},
+          stats = {{"trophy", "Nivel maxim", "Max level", "30", "30"}, {"star", "Factor XP maxim", "Max XP factor", "3.9x", "3.9x"}, {"coins", "Castig joburi in seif", "Job earnings to safe", "pana la 30%", "up to 30%"}, {"cart", "Achizitie /shop", "/shop purchase", "+30 XP", "+30 XP"}},
+          bars = { t = {"XP pe activitate", "XP per activity"}, fmt = "", rows = {{"Shop (/shop)", "Shop (/shop)", 30, "30 XP", "30 XP"}, {"Evadare finalizata", "Completed escape", 20, "20 XP", "20 XP"}, {"Misiune", "Mission", 10, "10 XP", "10 XP"}, {"Rob finalizat", "Completed rob", 10, "10 XP", "10 XP"}, {"Hot de masini (livrare)", "Car jacker (delivery)", 10, "10 XP", "10 XP"}, {"Gunoier / Chemist", "Garbage / Chemist", 6, "6 XP", "6 XP"}, {"Trucker", "Trucker", 5, "5 XP", "5 XP"}, {"Solo Rob", "Solo Rob", 5, "5 XP", "5 XP"}, {"Droguri / Arme", "Drugs / Arms", 4, "4 XP", "4 XP"}, {"Task zilnic", "Daily task", 3, "3 XP", "3 XP"}, {"Transporter / Quarry / Miner", "Transporter / Quarry / Miner", 3, "3 XP", "3 XP"}, {"/spray", "/spray", 1, "1 XP (max 30/zi)", "1 XP (max 30/day)"}} },
+          facts = {{"Nivel 5: HQ Claim. Nivel 10: War 5 vs 5. Nivel 20: War 10 vs 10 si Custom Crest. Nivel 30: raid intre clanuri.", "Level 5: HQ Claim. Level 10: War 5 vs 5. Level 20: War 10 vs 10 and Custom Crest. Level 30: clan raids."}, {"Mecanic si Electrician dau XP pe minigame (1 - 4 XP, dupa skill).", "Mechanic and Electrician give XP per minigame (1 - 4 XP, by skill)."}} },
+        [7] = { desc = {"Arunci in aer un ATM cu o bomba, ridici sacul cu bani si evadezi cu avionul, aterizand cu parasuta.", "Blow up an ATM with a bomb, grab the money bag and escape by plane, landing with a parachute."},
+          stats = {{"coins", "Castig skill 5", "Skill 5 earnings", "$32.500 - $37.500", "$32.500 - $37.500"}, {"user", "Nivel minim", "Minimum level", "7", "7"}, {"bomb", "Puncte de jaf", "Rob points", "10", "10"}, {"warn", "Wanted la ridicare", "Wanted on pickup", "4", "4"}},
+          bars = { t = {"Recompensa pe skill", "Reward per skill"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 17500, "$12.500 - $17.500", "$12.500 - $17.500"}, {"Skill 2", "Skill 2", 22500, "$17.500 - $22.500", "$17.500 - $22.500"}, {"Skill 3", "Skill 3", 27500, "$22.500 - $27.500", "$22.500 - $27.500"}, {"Skill 4", "Skill 4", 32500, "$27.500 - $32.500", "$27.500 - $32.500"}, {"Skill 5", "Skill 5", 37500, "$32.500 - $37.500", "$32.500 - $37.500"}} },
+          facts = {{"Ai nevoie de licenta de zbor, fara Wanted, si de o bomba facuta la Comerciantul de Explozibil (SF, max 3).", "You need a flying license, no Wanted and a bomb from the Explosives Dealer (SF, max 3)."}, {"Ai 90 de secunde sa ridici sacul. Deschide parasuta intre 350 si 500 m.", "You have 90 seconds to grab the bag. Open the parachute between 350 and 500 m."}, {"La succes: Wanted sters, +7 puncte maraton, +3 XP clan, +1 skill Rob.", "On success: Wanted cleared, +7 marathon points, +3 clan XP, +1 Rob skill."}},
+          cmds = {"/robatm"} },
+        [8] = { desc = {"Jaf solo intr-o casa sau un biz: deschizi usa si seiful prin minijocuri, ascunzi banii si evadezi.", "A solo robbery of a house or biz: open the door and safe via minigames, hide the money and escape."},
+          stats = {{"coins", "Castig skill 5", "Skill 5 earnings", "$65.000 - $70.000", "$65.000 - $70.000"}, {"user", "Nivel minim", "Minimum level", "7", "7"}, {"bomb", "Puncte de jaf", "Rob points", "15", "15"}, {"warn", "Wanted la iesire", "Wanted on exit", "6", "6"}},
+          bars = { t = {"Castig de baza pe skill", "Base earnings per skill"}, fmt = "$", rows = {{"Skill 1", "Skill 1", 35000, "$25.000 - $35.000", "$25.000 - $35.000"}, {"Skill 2", "Skill 2", 45000, "$35.000 - $45.000", "$35.000 - $45.000"}, {"Skill 3", "Skill 3", 55000, "$45.000 - $55.000", "$45.000 - $55.000"}, {"Skill 4", "Skill 4", 65000, "$55.000 - $65.000", "$55.000 - $65.000"}, {"Skill 5", "Skill 5", 70000, "$65.000 - $70.000", "$65.000 - $70.000"}} },
+          facts = {{"Se porneste cu /rob in fata unei case sau a unui biz, intre 08:00 si 04:00. Timp limita 300 - 340 secunde.", "Start with /rob in front of a house or biz, between 08:00 and 04:00. Time limit 300 - 340 seconds."}, {"Ascunzi banii la 2 case, apoi barca si vehiculul pana la Pay'n'Spray. Cere minim 4 evadari reusite.", "Hide the money at 2 houses, then boat and vehicle to a Pay'n'Spray. Needs at least 4 successful escapes."}},
+          cmds = {"/rob"} },
+        [9] = { desc = {"Jaf in echipa de 4 - 8 jucatori la magazinul de bijuterii, cu 4 roluri obligatorii si evadare cu avionul.", "A team robbery of 4 - 8 players at the jewelry store, with 4 required roles and a plane escape."},
+          stats = {{"users", "Echipa", "Team", "4 - 8", "4 - 8"}, {"user", "Nivel minim", "Minimum level", "7", "7"}, {"gem", "Bijuterii in magazin", "Jewels in store", "600", "600"}, {"bomb", "Rob Points", "Rob Points", "10 / membru", "10 / member"}},
+          bars = { t = {"Bijuterii pe grab (dupa skill)", "Jewels per grab (by skill)"}, fmt = "", rows = {{"Skill 1", "Skill 1", 25, "25", "25"}, {"Skill 2", "Skill 2", 30, "30", "30"}, {"Skill 3", "Skill 3", 35, "35", "35"}, {"Skill 4", "Skill 4", 40, "40", "40"}, {"Skill 5", "Skill 5", 45, "45", "45"}} },
+          facts = {{"Roluri: Airplane Loaner, Gold Melter, Scout (distruge 4 camere), Gas Man (10 fumigene).", "Roles: Airplane Loaner, Gold Melter, Scout (destroys 4 cameras), Gas Man (10 smoke grenades)."}, {"Prima bijuterie furata porneste alarma (3 min) si da Wanted 6 tuturor.", "The first stolen jewel triggers the alarm (3 min) and gives everyone Wanted 6."}, {"Avansare: 25, 50, 100 si 200 de jafuri pentru skill 2 - 5.", "Progress: 25, 50, 100 and 200 robberies for skill 2 - 5."}},
+          cmds = {"/rob"} },
+        [10] = { desc = {"Evadarea din inchisoare in grup: spargeti gardul cu /hit si fugiti cu Wanted 6.", "A group jail escape: break the fence with /hit and run with Wanted 6."},
+          stats = {{"bolt", "Puncte de evadare", "Escape points", "20", "20"}, {"users", "Grup maxim", "Max group", "6", "6"}, {"clock", "Timp minim in jail", "Min jail time", "500 s", "500 s"}, {"warn", "Wanted dupa evadare", "Wanted after escape", "6", "6"}},
+          facts = {{"Formezi grupul cu /escape, mergi la gard si lovesti cu /hit. Fiecare lovitura alerteaza politistii pe 15 m.", "Form the group with /escape, go to the fence and hit it with /hit. Each hit alerts cops within 15 m."}, {"Alt jucator poate folosi /snitch pe tine ca sa-si reduca pedeapsa.", "Another player can use /snitch on you to reduce their sentence."}},
+          cmds = {"/escape", "/hit"} },
+        [11] = { desc = {"Cum functioneaza inchisoarea: timpi pe Wanted, cautiuni si reguli.", "How jail works: times per Wanted level, bail and rules."},
+          stats = {{"clock", "Celule deschise", "Cells open", "10 min / 30 min", "10 min / 30 min"}, {"warn", "Kill in jail", "Kill in jail", "+2 min", "+2 min"}, {"coins", "Cautiune maxima", "Max bail", "$15.000", "$15.000"}, {"bolt", "Punct evadare", "Escape point", "+1 / PayDay", "+1 / PayDay"}},
+          bars = { t = {"Cautiune pe nivel de Wanted", "Bail per Wanted level"}, fmt = "$", rows = {{"Wanted 1", "Wanted 1", 4000}, {"Wanted 2", "Wanted 2", 6500}, {"Wanted 3", "Wanted 3", 8000}, {"Wanted 4", "Wanted 4", 11000}, {"Wanted 5", "Wanted 5", 13500}, {"Wanted 6", "Wanted 6", 15000}} },
+          facts = {{"Celulele se deschid la fix si la jumatate (08:00 - 02:00), pentru 10 minute.", "Cells open on the hour and half hour (08:00 - 02:00), for 10 minutes."}, {"Cautiunea se plateste cash. Cu /surrender te predai singur.", "Bail is paid in cash. /surrender turns yourself in."}},
+          cmds = {"/surrender"} },
+        [12] = { desc = {"ID-urile de skin pentru fiecare rank din departamente, factiuni pasnice, mafii si gang-uri.", "Skin IDs for every rank in departments, peaceful factions, mafias and gangs."},
+          stats = {{"shield", "Departamente", "Departments", "Politie, FBI, NG", "Police, FBI, NG"}, {"users", "Factiuni pasnice", "Peaceful factions", "4", "4"}, {"mask", "Mafii si gang-uri", "Mafias and gangs", "8", "8"}, {"list", "Rank-uri", "Ranks", "1 - 6", "1 - 6"}},
+          facts = {{"Skinurile sunt listate pe rank-uri; \"F\" inseamna skinul feminin al factiunii.", "Skins are listed by rank; \"F\" is the faction's female skin."}} },
+        [13] = { desc = {"Licentele pe care le dau instructorii: zbor, navigatie, pescar, port-arma, materiale si vanator.", "The licenses instructors give: flying, sailing, fishing, gun, materials and hunting."},
+          stats = {{"book", "Licente", "Licenses", "6 + permis", "6 + driving"}, {"clock", "Valabilitate", "Validity", "100 ore", "100 hours"}, {"user", "Nivel minim", "Minimum level", "1", "1"}, {"warn", "Confiscare permis", "License seized", "1 - 3 ore", "1 - 3 hours"}},
+          facts = {{"Permisul de conducere il primesti la tutorialul de inregistrare; fara el nu urci in nicio masina.", "You get the driving license in the registration tutorial; without it you can't drive any car."}, {"Politia iti poate confisca permisul pentru NOS, hidraulice, contrasens, alcoolemie 3.0 sau parcare gresita.", "Police can seize your license for NOS, hydraulics, wrong-way driving, 3.0 alcohol or bad parking."}} },
+        [14] = { desc = {"Nivelurile minime pentru comenzi, economie si activitati speciale.", "Minimum levels for commands, economy and special activities."},
+          stats = {{"user", "/barbut, /spin", "/barbut, /spin", "Nivel 1", "Level 1"}, {"coins", "/trade, /transfer", "/trade, /transfer", "Nivel 3", "Level 3"}, {"bomb", "/rob, /escape", "/rob, /escape", "Nivel 7", "Level 7"}, {"flag", "/requestevent", "/requestevent", "Nivel 10", "Level 10"}},
+          facts = {{"Poker, /ad si /w cer nivel 3; vinzi masina de la tutorial de la nivelul 5.", "Poker, /ad and /w need level 3; you can sell the tutorial car from level 5."}} },
+        [15] = { desc = {"Inviti prieteni pe server si primesti bonusuri cand isi cumpara nivel.", "Invite friends to the server and get bonuses when they buy levels."},
+          stats = {{"star", "Din RP-ul prietenului", "From the friend's RP", "10%", "10%"}, {"coins", "Din banii platiti", "From the money paid", "100%", "100%"}, {"user", "Codul tau", "Your code", "ID cont", "Account ID"}, {"list", "Lista online", "Online list", "/referrals", "/referrals"}},
+          facts = {{"Codul de referral este ID-ul contului tau (il vezi in /stats).", "Your referral code is your account ID (see /stats)."}},
+          cmds = {"/referrals"} },
+        [16] = { desc = {"Seifuri personale pe harta pentru arme, materiale si droguri.", "Personal safes on the map for weapons, materials and drugs."},
+          stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"wallet", "Maxim seifuri", "Max safes", "50", "50"}, {"box", "Material / drog", "Material / drug", "1 unitate", "1 unit"}, {"map", "Lume", "World", "doar exterior", "outside only"}},
+          bars = { t = {"Unitati pe glont (Arms Dealer skill 1)", "Units per bullet (Arms Dealer skill 1)"}, fmt = "", rows = {{"Rifle / Sniper", "Rifle / Sniper", 350, "350", "350"}, {"Combat / Shotgun", "Combat / Shotgun", 40, "40", "40"}, {"Deagle / SD Pistol", "Deagle / SD Pistol", 30, "30", "30"}, {"M4 / AK-47", "M4 / AK-47", 24, "24", "24"}, {"MP5 / TEC-9", "MP5 / TEC-9", 15, "15", "15"}} },
+          facts = {{"Deschizi cu /opensafe (sau F / ENTER). Scrie 'throw' ca sa golesti un slot blocat.", "Open with /opensafe (or F / ENTER). Type 'throw' to empty a stuck slot."}, {"La skill mare de Arms Dealer armele ocupa mai putin (ex.: Rifle 300 la skill 5).", "At high Arms Dealer skill weapons take less space (e.g. Rifle 300 at skill 5)."}},
+          cmds = {"/safeboxes", "/opensafe"} },
+        [17] = { desc = {"Vehiculele pe care le primesti in tutorial, pe masura ce cresti in nivel.", "The vehicles you get in the tutorial as you level up."},
+          stats = {{"car", "Nivel 1", "Level 1", "Faggio", "Faggio"}, {"car", "Nivel 3", "Level 3", "Bobcat", "Bobcat"}, {"car", "Nivel 5", "Level 5", "Bravura", "Bravura"}, {"car", "Nivel 7", "Level 7", "Landstalker", "Landstalker"}},
+          facts = {{"Nivel 2: Perennial. Nivelurile 4 si 6 nu dau alt vehicul.", "Level 2: Perennial. Levels 4 and 6 give no new vehicle."}} },
+        [18] = { desc = {"Preturile de baza de pe server: combustibil, servicii, arme, bauturi si obiecte.", "Base prices on the server: fuel, services, weapons, drinks and items."},
+          stats = {{"truck", "Combustibil", "Fuel", "$5 / %", "$5 / %"}, {"tools", "Pay'n'Spray", "Pay'n'Spray", "$200", "$200"}, {"crosshairs", "Glont M4 / AK / Rifle", "M4 / AK / Rifle bullet", "$3", "$3"}, {"cart", "Telefon", "Phone", "$1.500", "$1.500"}},
+          bars = { t = {"Obiecte din /buy", "Items in /buy"}, fmt = "$", rows = {{"Statie emisie", "Radio station", 5000}, {"MP3 / Canistra", "MP3 / Gas can", 2000}, {"Telefon", "Phone", 1500}, {"Artificii", "Fireworks", 1000}, {"Zaruri", "Dice", 500}, {"Bricheta", "Lighter", 300}, {"Fumigene", "Smoke grenades", 200}, {"Camera / Tigari", "Camera / Cigarettes", 100}, {"Trusa prim ajutor", "First aid kit", 50}} },
+          facts = {{"Spital $100, tractare $200. Accesorii si costume $500, inmatriculare $500.", "Hospital $100, towing $200. Accessories and costumes $500, plate $500."}, {"Joburile dau +15%, iar Jobul Zilei da suma dubla.", "Jobs give +15%, and the Daily Job pays double."}} },
+        [19] = { desc = {"Amenzile de trafic, alte infractiuni si suspendarile de permis.", "Traffic fines, other offences and license suspensions."},
+          stats = {{"coins", "Amenda maxima trafic", "Max traffic fine", "$1.200", "$1.200"}, {"warn", "Suspendare maxima", "Max suspension", "5 ore", "5 hours"}, {"user", "Nivel 1 - 3", "Level 1 - 3", "doar mustrare", "warning only"}, {"shield", "Departamente", "Departments", "$2.000", "$2.000"}},
+          bars = { t = {"Amenzi de trafic", "Traffic fines"}, fmt = "$", rows = {{"Viteza peste 50 km/h", "Speeding over 50 km/h", 1200}, {"Viteza sub 50 km/h", "Speeding under 50 km/h", 840}, {"Parcare / faruri stinse", "Parking / lights off", 720}, {"Condus neregulamentar", "Reckless driving", 600}, {"Alcoolemie peste 3.0", "Alcohol over 3.0", 600}, {"NOS", "NOS", 480}, {"Hidraulice", "Hydraulics", 240}} },
+          facts = {{"Nivel 4 - 7: alegi intre amenda de $300 si confiscarea permisului.", "Level 4 - 7: choose between a $300 fine and losing your license."}, {"Nivel 1 - 14: Wanted maxim 1.", "Level 1 - 14: max Wanted 1."}} },
+        [20] = { desc = {"Traderul Egiptean din LV: reroll si fuziune pentru skinuri, plus reciclarea obiectelor in Gold sau bani.", "The Egyptian Trader in LV: reroll and fusion for skins, plus recycling items into Gold or money."},
+          stats = {{"sync", "Reroll 1 bonus", "Reroll 1 bonus", "$1.000.000 + 50 MP", "$1.000.000 + 50 MP"}, {"gem", "Fuziune Onyx", "Onyx fusion", "$6.000.000", "$6.000.000"}, {"star", "Bonusuri Onyx", "Onyx bonuses", "4", "4"}, {"map", "Locatie", "Location", "Egyptian Shop LV", "Egyptian Shop LV"}},
+          bars = { t = {"Reciclare: Gold primit", "Recycling: Gold received"}, fmt = "", rows = {{"Job Skill", "Job Skill", 280, "280 Gold", "280 Gold"}, {"DS Stock", "DS Stock", 260, "260 Gold", "260 Gold"}, {"Onyx Tickets", "Onyx Tickets", 200, "200 Gold", "200 Gold"}, {"Diamond Tickets", "Diamond Tickets", 160, "160 Gold", "160 Gold"}, {"Name / VIP / Hidden / KM", "Name / VIP / Hidden / KM", 120, "120 Gold", "120 Gold"}, {"Warn Clear", "Warn Clear", 80, "80 Gold", "80 Gold"}, {"Colored Carplate", "Colored Carplate", 60, "60 Gold", "60 Gold"}, {"Onyx Fragments", "Onyx Fragments", 40, "40 Gold", "40 Gold"}, {"Diamond Fragments", "Diamond Fragments", 32, "32 Gold", "32 Gold"}, {"Wheel Spins", "Wheel Spins", 20, "20 Gold", "20 Gold"}} },
+          facts = {{"Reroll: 1 - 2 bonusuri cer 1 tichet, 3 - 4 bonusuri cer 2 tichete.", "Reroll: 1 - 2 bonuses need 1 ticket, 3 - 4 bonuses need 2 tickets."}, {"Skinurile fuzionate primesc eticheta [FUSED].", "Fused skins get the [FUSED] tag."}} },
+        [21] = { desc = {"Ce primesti la fiecare PayDay (ora fixa) si bonusurile pe nivel si pe numar de PayDay-uri.", "What you get on every PayDay (on the hour) and the bonuses by level and PayDay count."},
+          stats = {{"clock", "Timp necesar", "Time needed", "30 min", "30 min"}, {"star", "Bonus Premium", "Premium bonus", "+25%", "+25%"}, {"bolt", "Happy Hour", "Happy Hour", "19:00 - 22:00", "19:00 - 22:00"}, {"coins", "Dobanda Premium", "Premium interest", "0.03%", "0.03%"}},
+          facts = {{"Standard: 1 Respect, 1 Rob, 1 Escape, 1 Clear FP, 1 Accept Point. AFK / Sleep conteaza doar 1/3.", "Standard: 1 Respect, 1 Rob, 1 Escape, 1 Clear FP, 1 Accept Point. AFK / Sleep only counts 1/3."}, {"La 10 PayDay-uri: triplu Respect, FP, Jaf, Evadare + 10 Gold + 1 /bail. La nivel 100: Premium permanent.", "At 10 PayDays: triple Respect, FP, Rob, Escape + 10 Gold + 1 /bail. At level 100: permanent Premium."}, {"Peste $5.000.000 / $10.000.000 in banca nu mai primesti dobanda.", "Above $5,000,000 / $10,000,000 in the bank you get no interest."}} },
+    },
+    biz = {
+        [1] = { stats = {{"building", "Locatii", "Locations", "LS 4 - LV 5 - SF 132", "LS 4 - LV 5 - SF 132"}, {"user", "Transfer de la", "Transfer from", "Nivel 3", "Level 3"}, {"coins", "Taxa transfer", "Transfer fee", "1%", "1%"}, {"map", "Pe harta", "On the map", "$ verde", "green $"}},
+          facts = {{"Sold: /balance. Depunere: /deposit. Retragere: /withdraw sau /atm.", "Balance: /balance. Deposit: /deposit. Withdraw: /withdraw or /atm."}},
+          cmds = {"/balance", "/deposit", "/withdraw", "/transfer"} },
+        [2] = { stats = {{"truck", "Benzinarii", "Gas stations", "19", "19"}, {"truck", "Rezervor normal", "Normal tank", "100%", "100%"}, {"star", "Rezervor Premium", "Premium tank", "150%", "150%"}, {"coins", "Combustibil", "Fuel", "$5 / %", "$5 / %"}},
+          facts = {{"Alimentezi cu /fill [%], iar canistra cu /fillgascan. Pe harta sunt marcate cu un camion.", "Refuel with /fill [%] and the gas can with /fillgascan. Marked with a truck on the map."}},
+          cmds = {"/fill", "/fillgascan"} },
+        [3] = { stats = {{"cart", "Magazine", "Stores", "16", "16"}, {"coins", "Telefon", "Phone", "$1.500", "$1.500"}, {"fish", "Undita", "Fishing rod", "$400", "$400"}, {"map", "Pe harta", "On the map", "S rosu", "red S"}},
+          bars = { t = {"Produse", "Products"}, fmt = "$", rows = {{"Statie radio", "Radio", 5000}, {"MP3 Player", "MP3 Player", 2000}, {"Canistra", "Gas can", 2000}, {"Telefon", "Phone", 1500}, {"Zaruri", "Dice", 500}, {"Undita", "Fishing rod", 400}, {"Bricheta", "Lighter", 300}, {"Aparat foto", "Camera", 100}, {"Tigari", "Cigarettes", 100}, {"Momeala", "Bait", 20}} },
+          cmds = {"/buy", "/lotto"} },
+        [4] = { stats = {{"home", "Fast food-uri", "Fast food places", "28", "28"}, {"coins", "Masa (/eat)", "Meal (/eat)", "$30", "$30"}, {"star", "HP primit", "HP gained", "+20%", "+20%"}, {"map", "Pe harta", "On the map", "pizza / clopotel / burger", "pizza / bell / burger"}},
+          facts = {{"Lanturi: Pizza Stack, Cluckin' Bell si Burger Shot, in toate cele 3 orase.", "Chains: Pizza Stack, Cluckin' Bell and Burger Shot, in all 3 cities."}},
+          cmds = {"/eat"} },
+        [5] = { stats = {{"user", "Magazine", "Stores", "16", "16"}, {"coins", "Accesorii", "Accessories", "$500", "$500"}, {"gem", "Skin Platinum", "Platinum skin", "$1.090.000", "$1.090.000"}, {"map", "Pe harta", "On the map", "tricou alb", "white shirt"}},
+          bars = { t = {"Categorii de skinuri (bani)", "Skin categories (money)"}, fmt = "", rows = {{"Starter", "Starter", 1, "$1 / 1 Gold", "$1 / 1 Gold"}, {"Bronze", "Bronze", 20000, "$20.000 / 100 Gold", "$20.000 / 100 Gold"}, {"Silver", "Silver", 195000, "$195.000 / 1000 Gold", "$195.000 / 1000 Gold"}, {"Platinum", "Platinum", 1.09e+06, "$1.090.000 / 5000 Gold", "$1.090.000 / 5000 Gold"}} },
+          cmds = {"/skins", "/costumes", "/buyacs"} },
+        [6] = { stats = {{"crosshairs", "Magazine", "Stores", "3", "3"}, {"coins", "Glont maxim", "Max bullet", "$3", "$3"}, {"star", "Dauna Deagle", "Deagle damage", "46.2", "46.2"}, {"home", "HP (/eat)", "HP (/eat)", "+20 / $30", "+20 / $30"}},
+          bars = { t = {"Dauna pe glont", "Damage per bullet"}, fmt = "", rows = {{"Shotgun", "Shotgun", 49.5, "~49.5 ($2)", "~49.5 ($2)"}, {"Desert Eagle", "Desert Eagle", 46.2, "46.2 ($2)", "46.2 ($2)"}, {"Country Rifle", "Country Rifle", 24.7, "24.7 ($3)", "24.7 ($3)"}, {"SD Pistol", "SD Pistol", 13.2, "13.2 ($1)", "13.2 ($1)"}, {"M4 / AK47", "M4 / AK47", 10, "10.0 ($3)", "10.0 ($3)"}, {"MP5", "MP5", 8.2, "8.2 ($2)", "8.2 ($2)"}} },
+          facts = {{"Locatii: LS (ID 1), LV (ID 144), SF (ID 137).", "Locations: LS (ID 1), LV (ID 144), SF (ID 137)."}},
+          cmds = {"/buygun"} },
+        [7] = { stats = {{"star", "Cluburi", "Clubs", "8", "8"}, {"coins", "Cea mai scumpa", "Most expensive", "Whiskey $38", "Whiskey $38"}, {"coins", "Cea mai ieftina", "Cheapest", "Bere $12", "Beer $12"}, {"map", "Comanda", "Command", "/drink", "/drink"}},
+          bars = { t = {"Bauturi", "Drinks"}, fmt = "$", rows = {{"Whiskey", "Whiskey", 38}, {"Vodka", "Vodka", 30}, {"Apa / Suc", "Water / Juice", 30}, {"Sprunk / Cafea", "Sprunk / Coffee", 23}, {"Vin", "Wine", 21}, {"Bere", "Beer", 12}} },
+          cmds = {"/drink"} },
+        [8] = { stats = {{"home", "Restaurante", "Restaurants", "7", "7"}, {"coins", "Masa", "Meal", "/eat", "/eat"}, {"star", "Bautura", "Drink", "/drink", "/drink"}, {"map", "Pe harta", "On the map", "furculita si cutit", "fork and knife"}},
+          facts = {{"Locatii: 2 in LS, 1 in LV si 4 in SF (inclusiv Gaydar Station si Dinner).", "Locations: 2 in LS, 1 in LV and 4 in SF (including Gaydar Station and Dinner)."}},
+          cmds = {"/eat", "/drink"} },
+        [9] = { stats = {{"palette", "Locatii", "Locations", "9", "9"}, {"coins", "Reparatie", "Repair", "$200", "$200"}, {"key", "Intrare", "Enter", "/enter sau LALT", "/enter or LALT"}, {"map", "Pe harta", "On the map", "cutie de spray", "spray can"}},
+          facts = {{"Pretul e acelasi pentru orice vehicul.", "The price is the same for any vehicle."}},
+          cmds = {"/enter"} },
+        [10] = { stats = {{"tools", "Tuning-uri", "Tuning shops", "5", "5"}, {"palette", "Culori", "Colors", "$25", "$25"}, {"star", "Neoane", "Neons", "doar Premium", "Premium only"}, {"map", "Pe harta", "On the map", "cheie rosie", "red wrench"}},
+          bars = { t = {"Pret componente (% din pretul masinii)", "Part prices (% of the car price)"}, fmt = "", rows = {{"Paint Jobs", "Paint Jobs", 1.15, "1.15%", "1.15%"}, {"Neoane", "Neons", 1.15, "1.15%", "1.15%"}, {"Nitro (10)", "Nitro (10)", 0.8, "0.8%", "0.8%"}, {"Roti / Exhaust", "Wheels / Exhaust", 0.8, "0.8%", "0.8%"}, {"Bari / Spoiler / Praguri", "Bars / Spoiler / Skirts", 0.5, "0.5%", "0.5%"}, {"Capota / Lampi / Vents", "Hood / Lamps / Vents", 0.5, "0.5%", "0.5%"}, {"Hidraulice", "Hydraulics", 0.25, "0.25%", "0.25%"}} } },
+        [11] = { stats = {{"trophy", "Arene", "Arenas", "5", "5"}, {"coins", "Pariu Racing", "Racing bet", "$500 - $5.000", "$500 - $5.000"}, {"users", "Gun Game maxim", "Gun Game max", "40", "40"}, {"clock", "Meci Paintball", "Paintball match", "4 min", "4 min"}},
+          facts = {{"Paintball (ID 34): cel mai bun primeste $110. Racing (ID 35) si Last Car Standing (ID 149) cer permis.", "Paintball (ID 34): the best player gets $110. Racing (ID 35) and Last Car Standing (ID 149) need a license."}, {"War Arena (ID 145): Hunter, Rhino sau Hydra, runde de 5 minute. Gun Game (ID 147) cere licenta de arme.", "War Arena (ID 145): Hunter, Rhino or Hydra, 5-minute rounds. Gun Game (ID 147) needs a gun license."}},
+          cmds = {"/leavepaintball", "/leavewararena", "/leavegungame", "/leavelcs"} },
+        [12] = { stats = {{"bullhorn", "Nivel minim", "Minimum level", "3", "3"}, {"comment", "Lungime anunt", "Ad length", "124 caractere", "124 characters"}, {"map", "Pe harta", "On the map", "N albastru", "blue N"}, {"pin", "Conditie", "Requirement", "langa studio", "near a studio"}},
+          cmds = {"/ad", "/ads", "/myad"} },
+        [13] = { stats = {{"key", "Pret", "Price", "$2.000 / ora", "$2,000 / hour"}, {"clock", "Durata maxima", "Max duration", "24 ore", "24 hours"}, {"car", "Locatii", "Locations", "8", "8"}, {"map", "Pe harta", "On the map", "masina alba", "white car"}},
+          facts = {{"Vehiculul inchiriat apare in /v, poate fi localizat sau tractat si se incuie cu N sau /lock.", "The rented vehicle shows in /v, can be located or towed, and locks with N or /lock."}, {"Poti inchiria masini, biciclete, avioane (LV) si barci (LV).", "You can rent cars, bikes, planes (LV) and boats (LV)."}},
+          cmds = {"/lock"} },
+        [14] = { stats = {{"hammer", "Magazine", "Stores", "3", "3"}, {"coins", "Cea mai scumpa", "Most expensive", "Katana $1.000", "Katana $1.000"}, {"star", "Dauna maxima", "Max damage", "4.6", "4.6"}, {"key", "Cumparare", "Buy", "tasta Y", "Y key"}},
+          bars = { t = {"Preturi", "Prices"}, fmt = "$", rows = {{"Katana", "Katana", 1000}, {"Lopata", "Shovel", 500}, {"Brass Knuckles", "Brass Knuckles", 500}, {"Golf Club", "Golf Club", 250}, {"Baseball Bat", "Baseball Bat", 250}} } },
+        [15] = { stats = {{"gift", "Magazine", "Stores", "3", "3"}, {"coins", "Cel mai ieftin", "Cheapest", "Flori $50", "Flowers $50"}, {"coins", "Cel mai scump", "Most expensive", "$150", "$150"}, {"key", "Cumparare", "Buy", "tasta Y", "Y key"}},
+          bars = { t = {"Preturi", "Prices"}, fmt = "$", rows = {{"Dildo Mov", "Purple Dildo", 150}, {"Vibrator Lung", "Long Vibrator", 150}, {"Dildo Alb", "White Dildo", 100}, {"Vibrator Scurt", "Short Vibrator", 100}, {"Buchet de flori", "Bouquet of flowers", 50}} } },
+        [16] = { stats = {{"coins", "Taxa server", "Server fee", "5%", "5%"}, {"users", "Jucatori / masa", "Players / table", "2 - 6", "2 - 6"}, {"user", "Nivel minim", "Minimum level", "3", "3"}, {"map", "Locatie", "Location", "Diamond Casino (156)", "Diamond Casino (156)"}},
+          bars = { t = {"Mese si Big Blind", "Tables and Big Blind"}, fmt = "", rows = {{"Mese 1 - 3", "Tables 1 - 3", 100, "intrare $1 | BB $100", "entry $1 | BB $100"}, {"Mese 4 - 7", "Tables 4 - 7", 8000, "intrare $250.000 | BB $8.000", "entry $250,000 | BB $8,000"}, {"Mese 8 - 10", "Tables 8 - 10", 50000, "intrare $10.000.000 | BB $50.000", "entry $10,000,000 | BB $50,000"}} },
+          facts = {{"Texas Hold'em: 2 carti in mana si 5 pe masa. Actiuni: Check, Bet, Fold, All-in.", "Texas Hold'em: 2 cards in hand and 5 on the table. Actions: Check, Bet, Fold, All-in."}} },
+        [17] = { stats = {{"shield", "Asigurari / vehicul", "Insurances / vehicle", "5", "5"}, {"coins", "Cea mai ieftina", "Cheapest", "$500", "$500"}, {"coins", "Cea mai scumpa", "Most expensive", "$2.000", "$2.000"}, {"map", "Locatie", "Location", "ID 157", "ID 157"}},
+          bars = { t = {"Pret pe asigurare (dupa valoarea vehiculului)", "Price per insurance (by vehicle value)"}, fmt = "$", rows = {{"Sub $100.000", "Under $100,000", 500}, {"$100.000 - $1.000.000", "$100.000 - $1.000.000", 1000}, {"$1.000.000 - $6.000.000", "$1.000.000 - $6.000.000", 1500}, {"Peste $6M / non-DS", "Over $6M / non-DS", 2000}} },
+          facts = {{"Daca vehiculul e distrus, asigurarea plateste recuperarea si se consuma automat.", "If the vehicle is destroyed, the insurance pays the recovery and is used up automatically."}},
+          cmds = {"/buyinsurance", "/v"} },
+        [18] = { stats = {{"crosshairs", "Obiectiv", "Goal", "ultimul in viata", "last alive"}, {"map", "Locatie", "Location", "ID 159", "ID 159"}, {"box", "Inventar", "Inventory", "Y sau /inventory", "Y or /inventory"}, {"warn", "Loot rar", "Rare loot", "RPG", "RPG"}},
+          facts = {{"Zone: cercul alb e sigur; in zona albastra pierzi HP constant, iar dauna creste in timp.", "Zones: the white circle is safe; in the blue zone you lose HP constantly, and the damage grows."}, {"Loot: Medical Kit (+100 HP), adrenalina, armura 1 - 3, arme de la Deagle la Rifle.", "Loot: Medical Kit (+100 HP), adrenaline, armor 1 - 3, weapons from Deagle to Rifle."}},
+          cmds = {"/leavepubg"} },
+        [19] = { stats = {{"palette", "Culori normale", "Normal colors", "0 - 127", "0 - 127"}, {"coins", "Pret normal", "Normal price", "$500", "$500"}, {"gem", "Culori hidden", "Hidden colors", "128 - 255", "128 - 255"}, {"gem", "Pret hidden", "Hidden price", "600 Gold", "600 Gold"}},
+          facts = {{"Intri in Car Color (ID 29, LS) si folosesti /carcolor [ID 1] [ID 2]: primul e culoarea principala, al doilea cea secundara.", "Enter Car Color (ID 29, LS) and use /carcolor [ID 1] [ID 2]: the first is the main color, the second the secondary one."}, {"Lista completa a culorilor e in \"Toate detaliile\".", "The full color list is in \"All details\"."}},
+          cmds = {"/carcolor"} },
+        [20] = { stats = {{"comment", "SMS / apel", "SMS / call", "$2 / $6", "$2 / $6"}, {"car", "Inmatriculare", "Plate", "$500", "$500"}, {"home", "Upgrade casa", "House upgrade", "$1.000", "$1.000"}, {"bolt", "Dependenta (spital)", "Addiction (hospital)", "$2", "$2"}},
+          facts = {{"Farmer Biz (ID 158) si Craftsman Biz (ID 160) vand unelte si materiale pentru joburi.", "Farmer Biz (ID 158) and Craftsman Biz (ID 160) sell tools and materials for jobs."}, {"Lista completa: /gps -> Business-uri.", "Full list: /gps -> Businesses."}},
+          cmds = {"/gps"} },
+    },
+    shop = {
+        [1] = { stats = {{"gem", "1 luna", "1 month", "320 Gold", "320 Gold"}, {"gem", "1 an", "1 year", "3.000 Gold", "3.000 Gold"}, {"coins", "Bani joburi", "Job money", "+50%", "+50%"}, {"star", "Salariu PayDay", "PayDay salary", "+25%", "+25%"}},
+          bars = { t = {"Pachete (Gold)", "Packages (Gold)"}, fmt = "", rows = {{"1 saptamana", "1 week", 90, "90 Gold", "90 Gold"}, {"1 luna", "1 month", 320, "320 Gold", "320 Gold"}, {"3 luni", "3 months", 840, "840 Gold", "840 Gold"}, {"6 luni", "6 months", 1600, "1.600 Gold", "1.600 Gold"}, {"1 an", "1 year", 3000, "3.000 Gold", "3.000 Gold"}} },
+          facts = {{"Prima saptamana e gratuita (o singura data).", "The first week is free (once)."}, {"Dobanda 0.03%, acces la masini sport, limite mai mari (Jaf 20, Evadare 40, Accept 300), /mp3 oriunde, rezervor 150%.", "0.03% interest, sports cars, higher limits (Rob 20, Escape 40, Accept 300), /mp3 anywhere, 150% tank."}},
+          cmds = {"/shop"} },
+        [2] = { stats = {{"clock", "Valabilitate", "Validity", "6 luni", "6 months"}, {"sync", "Trade-uri", "Trades", "maxim 2", "max 2"}, {"warn", "Aviz expirare", "Expiry notice", "7 zile", "7 days"}, {"list", "Comanda", "Command", "/vouchers", "/vouchers"}},
+          facts = {{"Voucherele sunt o forma de plata; staff-ul nu le primeste ca plata lunara.", "Vouchers are a form of payment; staff don't get them as monthly pay."}, {"Dupa 2 trade-uri raman definitiv pe cont. Cele care expira in 24h sunt marcate cu rosu.", "After 2 trades they stay on the account. Those expiring in 24h are marked red."}},
+          cmds = {"/vouchers"} },
+        [3] = { stats = {{"gem", "Moneda", "Currency", "Gold", "Gold"}, {"cart", "De unde", "Where", "RPG Website", "RPG Website"}, {"list", "Pasi", "Steps", "4", "4"}, {"cart", "Folosire", "Use", "/shop, /buyvehicle", "/shop, /buyvehicle"}},
+          facts = {{"Pe website: cosul de cumparaturi, datele de facturare, apoi 'Buy Gold' si alegi pachetul si metoda de plata.", "On the website: the cart, billing details, then 'Buy Gold' and pick the package and payment method."}} },
+        [4] = { stats = {{"car", "Cel mai ieftin", "Cheapest", "Premier 299", "Premier 299"}, {"car", "Cel mai scump", "Most expensive", "Maverick 4.999", "Maverick 4.999"}, {"sync", "Returnare", "Refund", "40%", "40%"}, {"star", "Premium necesar", "Premium needed", "nu", "no"}},
+          bars = { t = {"Preturi in Gold", "Prices in Gold"}, fmt = "", rows = {{"Maverick", "Maverick", 4999, "4.999", "4.999"}, {"Monster Truck / Hotring", "Monster Truck / Hotring", 3799, "3.799", "3.799"}, {"Infernus", "Infernus", 2999, "2.999", "2.999"}, {"Bullet", "Bullet", 2849, "2.849", "2.849"}, {"Banshee", "Banshee", 2599, "2.599", "2.599"}, {"Turismo", "Turismo", 2499, "2.499", "2.499"}, {"Sparrow", "Sparrow", 2399, "2.399", "2.399"}, {"Cheetah", "Cheetah", 2299, "2.299", "2.299"}, {"Sultan", "Sultan", 2199, "2.199", "2.199"}, {"Buffalo", "Buffalo", 2149, "2.149", "2.149"}, {"Elegy", "Elegy", 2099, "2.099", "2.099"}, {"NRG-500", "NRG-500", 1899, "1.899", "1.899"}} },
+          facts = {{"Vehiculele Gold nu se pot vinde jucatorilor, doar returna la DealerShip.", "Gold vehicles can't be sold to players, only returned to the DealerShip."}},
+          cmds = {"/buyvehicle"} },
+        [5] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"clock", "Durata", "Duration", "pana la vanzare", "until sold"}, {"palette", "ID-uri", "IDs", "128 - 255", "128 - 255"}, {"map", "Locatie", "Location", "Car Color (ID 29)", "Car Color (ID 29)"}},
+          facts = {{"Comanzi din /shop, mergi la checkpoint-ul rosu (Car Color) si folosesti /hiddencolor.", "Order from /shop, go to the red checkpoint (Car Color) and use /hiddencolor."}},
+          cmds = {"/hiddencolor"} },
+        [6] = { stats = {{"gem", "Pret", "Price", "800 Gold", "800 Gold"}, {"car", "Sloturi standard", "Standard slots", "4", "4"}, {"clock", "Durata", "Duration", "permanent", "permanent"}, {"cart", "Activare", "Activation", "instant", "instant"}},
+          cmds = {"/shop"} },
+        [7] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"sync", "Rezultat", "Result", "0 km", "0 km"}, {"cart", "Activare", "Activation", "instant", "instant"}, {"car", "Folos", "Use", "vanzare mai usoara", "easier to sell"}},
+          cmds = {"/shop"} },
+        [8] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"clock", "Durata", "Duration", "pana la vanzare", "until sold"}, {"comment", "Text si culoare", "Text and color", "modificabile", "editable"}, {"car", "Activare", "Activation", "/v", "/v"}},
+          facts = {{"Eligibile: Infernus, Bullet, Banshee, NRG-500, Sultan si altele (lista completa in /v).", "Eligible: Infernus, Bullet, Banshee, NRG-500, Sultan and more (full list in /v)."}},
+          cmds = {"/v"} },
+        [9] = { stats = {{"clock", "+30 zile", "+30 days", "400 Gold", "400 Gold"}, {"clock", "+180 zile", "+180 days", "2.000 Gold", "2.000 Gold"}, {"clock", "+365 zile", "+365 days", "4.000 Gold", "4.000 Gold"}, {"star", "Durata", "Duration", "permanent", "permanent"}},
+          facts = {{"Un vehicul mai vechi e mai valoros pentru cumparatori. Comanzi din /vehicles.", "An older vehicle is more valuable to buyers. Order from /vehicles."}},
+          cmds = {"/vehicles"} },
+        [10] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"comment", "Lungime", "Length", "60 caractere", "60 characters"}, {"map", "Raza", "Range", "0 - 10", "0 - 10"}, {"palette", "Culori", "Colors", "{RRGGBB}", "{RRGGBB}"}},
+          facts = {{"Se pierde la vanzarea vehiculului. Modifici textul, culoarea si pozitia din /vehicles.", "Lost when the vehicle is sold. Edit text, color and position in /vehicles."}},
+          cmds = {"/vehicles"} },
+        [11] = { stats = {{"gem", "Pret", "Price", "300 Gold / slot", "300 Gold / slot"}, {"star", "Ce primesti", "What you get", "+1 favorit", "+1 favorite"}, {"cart", "Activare", "Activation", "instant", "instant"}, {"list", "Unde", "Where", "/shop", "/shop"}},
+          cmds = {"/shop"} },
+        [12] = { stats = {{"gem", "Pret", "Price", "300 Gold", "300 Gold"}, {"comment", "Lungime", "Length", "10 caractere", "10 characters"}, {"palette", "Culori", "Colors", "{RRGGBB}", "{RRGGBB}"}, {"clock", "Durata", "Duration", "pana la vanzare", "until sold"}},
+          cmds = {"/vehicles"} },
+        [13] = { stats = {{"home", "Interioare", "Interiors", "~40", "~40"}, {"gem", "Mic", "Small", "1.400 Gold", "1.400 Gold"}, {"gem", "Mediu", "Medium", "2.000 Gold", "2.000 Gold"}, {"gem", "Mare", "Large", "2.600 Gold", "2.600 Gold"}},
+          bars = { t = {"Pachete (Gold)", "Packages (Gold)"}, fmt = "", rows = {{"Interior mic (6 variante)", "Small interior (6 variants)", 1400, "1.400 Gold", "1.400 Gold"}, {"Interior mediu (24 variante)", "Medium interior (24 variants)", 2000, "2.000 Gold", "2.000 Gold"}, {"Interior mare (10 variante)", "Large interior (10 variants)", 2600, "2.600 Gold", "2.600 Gold"}} },
+          facts = {{"Cumperi din exteriorul casei. Interiorul e permanent, dar se reseteaza la vanzarea casei.", "Buy from outside the house. The interior is permanent but resets when the house is sold."}},
+          cmds = {"/shop"} },
+        [14] = { stats = {{"home", "Mic (4 sloturi)", "Small (4 slots)", "1.000 Gold", "1.000 Gold"}, {"home", "Mediu (8 sloturi)", "Medium (8 slots)", "1.600 Gold", "1.600 Gold"}, {"home", "Mare (12 sloturi)", "Large (12 slots)", "2.400 Gold", "2.400 Gold"}, {"warn", "Pozitie", "Position", "definitiva", "final"}},
+          facts = {{"Garajul se pune unde stai cand comanzi si nu mai poate fi mutat. Dispare la vanzarea casei.", "The garage goes where you stand when ordering and can't be moved. It disappears when the house is sold."}},
+          cmds = {"/shop"} },
+        [15] = { stats = {{"users", "Small (15)", "Small (15)", "2.000 Gold", "2.000 Gold"}, {"users", "Medium (25)", "Medium (25)", "3.000 Gold", "3.000 Gold"}, {"users", "Big (50)", "Big (50)", "4.000 Gold", "4.000 Gold"}, {"users", "Mega (75)", "Mega (75)", "5.500 Gold", "5.500 Gold"}},
+          bars = { t = {"Pachete pe 30 de zile (Gold)", "30-day packages (Gold)"}, fmt = "", rows = {{"Small Clan - 15 sloturi", "Small Clan - 15 slots", 2000, "2.000 Gold", "2.000 Gold"}, {"Medium Clan - 25 sloturi", "Medium Clan - 25 slots", 3000, "3.000 Gold", "3.000 Gold"}, {"Big Clan - 50 sloturi", "Big Clan - 50 slots", 4000, "4.000 Gold", "4.000 Gold"}, {"Mega Clan - 75 sloturi", "Mega Clan - 75 slots", 5500, "5.500 Gold", "5.500 Gold"}} },
+          facts = {{"Dupa cumparare introduci numele si tag-ul (fara paranteze) si te re-loghezi.", "After buying, enter the name and tag (no brackets) and relog."}},
+          cmds = {"/shop"} },
+        [16] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"flag", "Nume clan", "Clan name", "1 - 22 caractere", "1 - 22 characters"}, {"flag", "Tag clan", "Clan tag", "1 - 4 caractere", "1 - 4 characters"}, {"warn", "Nume vulgar", "Vulgar name", "stergere clan", "clan deleted"}},
+          cmds = {"/shop"} },
+        [17] = { stats = {{"palette", "Prima schimbare", "First change", "gratuit", "free"}, {"gem", "Apoi", "After", "400 Gold", "400 Gold"}, {"palette", "Format", "Format", "HEX (3399FF)", "HEX (3399FF)"}, {"map", "Se aplica la", "Applies to", "tag, HQ, teritorii", "tag, HQ, turfs"}},
+          cmds = {"/clancolor"} },
+        [18] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"users", "Nivel clan minim", "Min clan level", "5", "5"}, {"map", "HQ-uri disponibile", "HQs available", "71", "71"}, {"gift", "Prima revendicare", "First claim", "gratuit", "free"}},
+          cmds = {"/claimhq", "/claninfo"} },
+        [19] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"users", "Nivel clan minim", "Min clan level", "7", "7"}, {"gift", "Primul interior", "First interior", "gratuit", "free"}, {"list", "Comanda", "Command", "/interiorhq", "/interiorhq"}},
+          cmds = {"/interiorhq", "/claninfo"} },
+        [20] = { stats = {{"gem", "Pret", "Price", "200 Gold", "200 Gold"}, {"undo", "Puncte sterse", "Points cleared", "10 FP", "10 FP"}, {"warn", "Sub 10 puncte", "Under 10 points", "tot 200 Gold", "still 200 Gold"}, {"cart", "Activare", "Activation", "instant", "instant"}},
+          cmds = {"/shop"} },
+        [21] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"user", "Ce schimbi", "What changes", "nickname-ul", "your nickname"}, {"cart", "Activare", "Activation", "instant", "instant"}, {"list", "Unde", "Where", "/shop", "/shop"}},
+          cmds = {"/shop"} },
+        [22] = { stats = {{"gem", "Pret", "Price", "400 Gold / warn", "400 Gold / warn"}, {"undo", "Ce sterge", "What it clears", "1 avertisment", "1 warning"}, {"warn", "Istoric pe website", "Website history", "ramane vizibil", "stays visible"}, {"cart", "Activare", "Activation", "instant", "instant"}},
+          cmds = {"/shop"} },
+        [23] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"sync", "Efect", "Effect", "sexul opus", "opposite sex"}, {"star", "Durata", "Duration", "permanent", "permanent"}, {"user", "Skinuri noi", "New skins", "/clothes", "/clothes"}},
+          cmds = {"/clothes"} },
+        [24] = { stats = {{"gem", "Pret", "Price", "600 Gold", "600 Gold"}, {"wallet", "Maxim seifuri", "Max safes", "50", "50"}, {"box", "Material / drog", "Material / drug", "1 unitate", "1 unit"}, {"crosshairs", "Glont Deagle (S5)", "Deagle bullet (S5)", "8 unitati", "8 units"}},
+          facts = {{"Spatiul ocupat de arme scade cu skill-ul de Arms Dealer.", "The space weapons take drops with Arms Dealer skill."}},
+          cmds = {"/safeboxes", "/opensafe"} },
+        [25] = { stats = {{"trophy", "Tip", "Type", "eveniment lunar", "monthly event"}, {"user", "Nivel minim", "Minimum level", "1", "1"}, {"gem", "Complete (zi)", "Complete (day)", "150 Gold", "150 Gold"}, {"star", "Versiune", "Version", "PRO", "PRO"}},
+          facts = {{"Aduni puncte din activitati si revendici zilnic premiile cu 'CLAIM'. Punctele se reporteaza.", "Earn points from activities and claim daily rewards with 'CLAIM'. Points carry over."}, {"PRO da premii mai valoroase si recompensele ambelor versiuni.", "PRO gives better rewards and both versions' rewards."}},
+          cmds = {"/maraton"} },
+        [26] = { stats = {{"gem", "Pret", "Price", "299 Gold", "299 Gold"}, {"clock", "Durata", "Duration", "31 zile", "31 days"}, {"headset", "Private", "Private", "10.0 - 79.9", "10.0 - 79.9"}, {"headset", "Publice", "Public", "80.0 - 109.9", "80.0 - 109.9"}},
+          facts = {{"Ai nevoie de un Walkie-Talkie de la 24/7. Administrezi parola si excluderile cu /myfreq.", "You need a Walkie-Talkie from a 24/7. Manage the password and bans with /myfreq."}},
+          cmds = {"/myfreq", "/setfreq", "/wt"} },
+        [27] = { stats = {{"gem", "1 saptamana", "1 week", "200 Gold", "200 Gold"}, {"gem", "1 luna", "1 month", "750 Gold", "750 Gold"}, {"gem", "1 an", "1 year", "7.000 Gold", "7.000 Gold"}, {"star", "Include Premium", "Includes Premium", "da", "yes"}},
+          bars = { t = {"Pachete (Gold)", "Packages (Gold)"}, fmt = "", rows = {{"1 saptamana", "1 week", 200, "200 Gold", "200 Gold"}, {"1 luna", "1 month", 750, "750 Gold", "750 Gold"}, {"3 luni", "3 months", 2000, "2.000 Gold", "2.000 Gold"}, {"6 luni", "6 months", 3750, "3.750 Gold", "3.750 Gold"}, {"1 an", "1 year", 7000, "7.000 Gold", "7.000 Gold"}} },
+          facts = {{"Pachetele se pot combina pentru o durata mai mare. In perioadele de reduceri preturile pot fi mai mici.", "Packages stack for a longer duration. Prices can be lower during sales."}, {"Chatul /vip e global si are regulament propriu.", "The /vip chat is global and has its own rules."}},
+          cmds = {"/vipaccount", "/vip"} },
+    },
+}
+
+-- =====================================================================
+-- [ HELPER DUTY - MUTARE CU MOUSE-UL ]
+-- =====================================================================
+HH_UI.dutyMoveBuf = imgui.new.bool(false)
+HH_UI.dutyDrag = { on = false, dx = 0, dy = 0, cursor = false }
+
+function HH_UI.dutyMoveTick()
+    local st = HH_UI.dutyDrag
+    local on = HH_UI.dutyMoveBuf[0]
+    -- cursorul: il afisam noi doar cat timp meniul e inchis si modul e activ
+    local wantCursor = on and not WinState[0]
+    if wantCursor ~= st.cursor then
+        pcall(sampToggleCursor, wantCursor)
+        st.cursor = wantCursor
+    end
+    if not on or not render_font then
+        if st.on then st.on = false; inicfg.save(iniData, directIni) end
+        return
+    end
+    local x, y = iniData.settings.hduty_x, iniData.settings.hduty_y
+    local w = renderGetFontDrawTextLength(render_font, "Helper Duty (ON)")
+    local h = renderGetFontDrawHeight(render_font)
+    renderDrawBoxWithBorder(x - 5, y - 3, w + 10, h + 6, st.on and 0x6022C3E6 or 0x40000000, 1, 0xFF22C3E6)
+
+    local cx, cy = getCursorPos()
+    local over = cx >= x - 5 and cx <= x + w + 5 and cy >= y - 3 and cy <= y + h + 3
+    if not st.on then
+        local overMenu = false
+        overMenu = WinState[0] and HH_UI.ioMouse or false
+        if over and not overMenu and isKeyJustPressed(0x01) then
+            st.on, st.dx, st.dy = true, cx - x, cy - y
+        end
+    elseif isKeyDown(0x01) then
+        local sw, sh = getScreenResolution()
+        local nx = math.max(0, math.min(cx - st.dx, sw - w))
+        local ny = math.max(0, math.min(cy - st.dy, sh - h))
+        iniData.settings.hduty_x, iniData.settings.hduty_y = nx, ny
+        slider_hduty_x[0], slider_hduty_y[0] = nx, ny
+    else
+        st.on = false
+        inicfg.save(iniData, directIni)
+    end
+end
+
 -- [ MAIN THEME & STYLES APPLIER ] --
 applyTheme = function(themeId)
     local style = imgui.GetStyle()
@@ -7072,6 +9219,7 @@ end
 local MainWindow = imgui.OnFrame(function()
     return WinState[0]
 end, function(player)
+    HH_UI.frameIO()
     -- la fiecare deschidere: fade-in + resetare taste blocate
     if not HH_UI.wasOpen then
         HH_UI.wasOpen = true
@@ -7082,8 +9230,8 @@ end, function(player)
 
     local dispSz = imgui.GetIO().DisplaySize
     imgui.SetNextWindowPos(imgui.ImVec2(dispSz.x / 2, dispSz.y / 2), imgui.Cond.FirstUseEver, imgui.ImVec2(0.5, 0.5))
-    imgui.SetNextWindowSize(imgui.ImVec2(math.min(1060, dispSz.x - 40), math.min(885, dispSz.y - 60)), imgui.Cond.FirstUseEver)
-    pcall(imgui.SetNextWindowSizeConstraints, imgui.ImVec2(780, 480), imgui.ImVec2(10000, 10000))
+    imgui.SetNextWindowSize(imgui.ImVec2(math.min(1180, dispSz.x - 40), math.min(860, dispSz.y - 60)), imgui.Cond.FirstUseEver)
+    pcall(imgui.SetNextWindowSizeConstraints, imgui.ImVec2(900, 520), imgui.ImVec2(10000, 10000))
 
     applyTheme(iniData.settings.theme)
     applyStyle(iniData.settings.style)
@@ -7093,63 +9241,31 @@ end, function(player)
 
     local isROui = (iniData.settings.lang == 0)
 
-    -- [ HEADER ] --
-    imgui.hhHeader(
-        headerText,
-        isROui and "Ghid complet pentru Helperi  -  Ctrl+F pentru cautare" or "Complete Helper guide  -  Ctrl+F to search",
-        HH_UI.closeMenu,
-        HH_UI.toggleLang,
-        isROui and "RO" or "EN"
-    )
+    -- [ HEADER v3 ] --
+    HH_UI.v3Header(headerText, isROui)
 
     -- Ctrl+F = focus pe bara de cautare
     if HH_UI.ctrlF() then
         HH_UI.focusSearch = true
     end
 
-    -- [ LEFT SIDEBAR ] --
-    imgui.BeginChild("LeftSidebar", imgui.ImVec2(200, 0), true)
-    imgui.TextDisabled(isROui and "MENIU" or "MENU")
-    imgui.Spacing()
-    for i, tab_name in ipairs(tabs) do
-        if imgui.hhNavItem("##tab_" .. i, imgui.tabIcon(i), tab_name, active_tab == i, 36) then
-            active_tab = i
-            -- daca era o cautare activa, o inchidem ca sa se vada tabul ales
-            if search_buffer[0] ~= 0 then ffi.copy(search_buffer, "") end
-        end
+    -- [ MENIU: sus / stanga ] --
+    local navPos = HH_UI.navPos()
+    local navClicked
+    if navPos == 1 then
+        navClicked = HH_UI.topNav(tabs, active_tab)
+    elseif navPos == 2 then
+        navClicked = HH_UI.sideNav(tabs, active_tab, isROui)
+        imgui.SameLine()
+    end
+    if navClicked then
+        active_tab = navClicked
+        if search_buffer[0] ~= 0 then ffi.copy(search_buffer, "") end
     end
 
-    imgui.Spacing()
-
-    local child_h = imgui.GetWindowHeight()
-    local desired_button_y = child_h - 75
-    if desired_button_y > imgui.GetCursorPosY() then imgui.SetCursorPosY(desired_button_y) end
-
-    imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(0.75, 0.15, 0.15, 0.55))
-    imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(0.88, 0.20, 0.20, 0.90))
-    imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(1.00, 0.25, 0.25, 1.00))
-    imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1,1,1,1))
-    if imgui.Button(imgui.pre("signout") .. (isROui and "Inchide" or "Close"), imgui.ImVec2(-1, 34)) then
-        WinState[0] = false
-        imgui.GetIO().WantCaptureKeyboard = false
-        if sampSetCursorMode then sampSetCursorMode(0) end
-    end
-    imgui.PopStyleColor(4)
-
-    imgui.Spacing()
-    local sidebarWidth = imgui.GetWindowWidth()
-    local textWidth = getCleanTextWidth(footerText)
-    local centerX = (sidebarWidth - textWidth) / 2
-
-    imgui.SetCursorPosX(centerX)
-    renderSampColoredText(footerText)
-
-    imgui.EndChild()
-
-    imgui.SameLine()
-
-    -- [ RIGHT MAIN PANEL ] --
-    imgui.BeginChild("MainContent", imgui.ImVec2(0, 0), true)
+    -- [ CONTINUT ] --
+    local contentW = (navPos == 3) and -(HH_UI.SIDE_W + imgui.GetStyle().ItemSpacing.x) or 0
+    imgui.BeginChild("MainContent", imgui.ImVec2(contentW, -HH_UI.STATUS_H), true)
 
         local raw_search = ffi.string(search_buffer)
         local isSearchActive = (raw_search ~= "")
@@ -12075,31 +14191,12 @@ end, function(player)
         else   
 
         if active_tab == 1 then
-        imgui.Spacing()
-        imgui.SetWindowFontScale(1.4)
-        local title = (iniData.settings.lang == 0) and u8("PANOU CENTRAL - GHID COMENZI RAPIDE") or "CENTRAL PANEL - QUICK COMMAND GUIDE"
-        title = imgui.pre("home") .. title
-        imgui.SetCursorPosX((imgui.GetWindowWidth() - imgui.CalcTextSize(title).x) / 2)
-        imgui.TextColored(imgui.ImVec4(0.5, 0.14, 1.00, 1.0), title)
-        imgui.SetWindowFontScale(1.0)           
-        imgui.Spacing()
-        imgui.Separator()
-        imgui.Spacing()
-        
         imgui.BeginChild("CommandsScroll", imgui.ImVec2(0, 0), false)
-            imgui.SetWindowFontScale(1.1)
+            local dashGo = HH_UI.renderDashboard(tabs, iniData.settings.lang == 0)
+            if dashGo then active_tab = dashGo end
             
             local function DrawCmdCard(cmd, descRO, descEN)
-                local desc = (iniData.settings.lang == 0) and u8(descRO) or descEN
-                imgui.BeginChild("CmdCard_" .. cmd, imgui.ImVec2(-1, 38), true)
-                    imgui.SetCursorPos(imgui.ImVec2(10, 10))
-                    imgui.TextColored(imgui.ImVec4(0.0, 1.0, 0.0, 1.0), imgui.pre("terminal") .. cmd)
-                    imgui.SameLine(220)
-                    imgui.TextColored(imgui.ImVec4(0.6, 0.6, 0.6, 1.0), "|")
-                    imgui.SameLine(240)
-                    imgui.TextColored(imgui.ImVec4(1.0, 1.0, 1.0, 1.0), desc)
-                imgui.EndChild()
-                imgui.Spacing()
+                HH_UI.cmdRow(cmd, (iniData.settings.lang == 0) and u8(descRO) or descEN)
             end
 
             -- Header INFO CUTII & VEHICULE
@@ -12144,124 +14241,29 @@ end, function(player)
             imgui.EndChild()
             
             elseif active_tab == 2 then
-                imgui.BeginChild("JobsListNavigation", imgui.ImVec2(180, 0), true)
-                    imgui.TextColored(imgui.ImVec4(0, 1, 1, 1), iniData.settings.lang == 0 and u8("LISTA JOBURI:") or "JOBS LIST:")
-                    imgui.Separator()
+                imgui.BeginChild("JobsListNavigation", imgui.ImVec2(200, 0), true)
+                    imgui.TextDisabled(iniData.settings.lang == 0 and "LISTA JOBURI" or "JOBS LIST")
                     imgui.Spacing()
-                    
                     imgui.BeginChild("JobsListScrollArea", imgui.ImVec2(0, 0), false)
-                        local themeButton = imgui.GetStyle().Colors[imgui.Col.Button]
-                        local themeHovered = imgui.GetStyle().Colors[imgui.Col.ButtonHovered]
-                        local themeActive = imgui.GetStyle().Colors[imgui.Col.ButtonActive]
-
-                        for idx, name in ipairs(jobs_list) do
-                            local isSelected = (selected_job == idx)
-
-                            if isSelected then
-                                imgui.PushStyleColor(imgui.Col.Button, themeActive)
-                            else
-                                imgui.PushStyleColor(imgui.Col.Button, themeButton)
-                            end
-                            imgui.PushStyleColor(imgui.Col.ButtonHovered, themeHovered)
-                            imgui.PushStyleColor(imgui.Col.ButtonActive, themeActive)
-                            imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1, 1, 1, 1))
-
-                            imgui.PushStyleVar(imgui.StyleVar.ButtonTextAlign, imgui.ImVec2(0.07, 0.5))
-                            local jobNavPressed = imgui.Button(imgui.jobPre(idx) .. name .. "##btn_" .. idx, imgui.ImVec2(160, 30))
-                            imgui.PopStyleVar()
-                            if jobNavPressed then
-                                selected_job = idx
-                            end
-                            
-                            imgui.PopStyleColor(4)
-                        end
+                        local jobGo = HH_UI.jobNav(jobs_list)
+                        if jobGo then selected_job = jobGo end
                     imgui.EndChild()
                 imgui.EndChild()
 
                 imgui.SameLine()
 
-                -- [ RIGHT CONTENT RENDERING PANEL ] --
+                -- [ PAGINA JOBULUI (v3) ] --
                 imgui.BeginChild("JobDetailsDisplayArea", imgui.ImVec2(0, 0), true)
-                    if selected_job == 1 then renderQuarryDetails()
-                    elseif selected_job == 2 then renderLumberjackDetails()
-                    elseif selected_job == 3 then renderMinerDetails()
-                    elseif selected_job == 4 then renderGarbageDetails()
-                    elseif selected_job == 5 then renderBusDriverDetails()
-                    elseif selected_job == 6 then renderFishermanDetails()
-                    elseif selected_job == 7 then renderTruckerDetails()
-                    elseif selected_job == 8 then renderFarmerDetails()
-                    elseif selected_job == 9 then renderChemistDetails()
-                    elseif selected_job == 10 then renderDetectiveDetails()
-                    elseif selected_job == 11 then renderTransporterDetails()
-                    elseif selected_job == 12 then renderDrugsDealerDetails()
-                    elseif selected_job == 13 then renderCarJackerDetails()
-                    elseif selected_job == 14 then renderMecanicDetails()
-                    elseif selected_job == 15 then renderArmsDealerDetails()
-                    elseif selected_job == 16 then renderArcheologistDetails()
-                    elseif selected_job == 17 then renderElectricianDetails()
-                    elseif selected_job == 18 then renderLawyerDetails()
-                    elseif selected_job == 19 then renderPocketThiefDetails()
-                    elseif selected_job == 20 then renderCraftsmanDetails()
-                    elseif selected_job == 21 then renderHunterDetails()
-                    elseif selected_job == 22 then renderFirefighterDetails()
-                    elseif selected_job == 23 then renderDailyJobDetails()
-                    elseif selected_job == 24 then renderJobClashDetails()
+                    if selected_job == 0 then
+                        local tileGo = HH_UI.jobGrid(jobs_list, iniData.settings.lang == 0)
+                        if tileGo then selected_job = tileGo end
+                    else
+                        HH_UI.renderJobV3(selected_job, jobs_list[selected_job])
                     end
                 imgui.EndChild()
 
             elseif active_tab == 3 then
-                imgui.BeginChild("VehiclesNavigationArea", imgui.ImVec2(210, 0), true)
-                    if selected_category == 0 then
-                        imgui.TextColored(imgui.ImVec4(0.0, 1.0, 1.0, 1.0), iniData.settings.lang == 0 and u8("CATEGORII:") or "CATEGORIES:")
-                        imgui.Separator()
-                        imgui.Spacing()
-                        
-                        for idx, cat in ipairs(vehicle_categories) do
-                            if imgui.Selectable(imgui.pre("car") .. cat.name .. "##vcat_" .. idx, false, 0, imgui.ImVec2(0, 25)) then
-                                selected_category = idx
-                                selected_vehicle_name = ""
-                            end
-                        end
-                    else
-                        local current_cat = vehicle_categories[selected_category]
-                        
-                        imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(0.80, 0.12, 0.12, 1.00))
-                        imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(0.90, 0.18, 0.18, 1.00))
-                        imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(1.00, 0.10, 0.10, 1.00))
-                        imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1.00, 1.00, 1.00, 1.00))
-                        
-                        if imgui.Button(imgui.pre("undo") .. (iniData.settings.lang == 0 and u8("Inapoi") or "Back") .. "##vback", imgui.ImVec2(-1, 28)) then
-                            selected_category = 0
-                            selected_vehicle_name = ""
-                        end
-                        imgui.PopStyleColor(4) 
-                        
-                        imgui.Separator()
-                        imgui.Spacing()
-                        imgui.TextColored(imgui.ImVec4(0.5, 0.8, 1.0, 1.0), current_cat.name .. ":")
-                        imgui.Spacing()
-
-                        imgui.BeginChild("FilteredVehItemsArea", imgui.ImVec2(0, 0), false)
-                            for _, name in ipairs(current_cat.items) do
-                                local isSelected = (selected_vehicle_name == name)
-                                if imgui.Selectable(name, isSelected, 0, imgui.ImVec2(0, 25)) then
-                                    selected_vehicle_name = name
-                                end
-                            end
-                        imgui.EndChild()
-                    end
-                imgui.EndChild()
-
-                imgui.SameLine()
-
-                imgui.BeginChild("VehiclesDetailsArea", imgui.ImVec2(0, 0), true)
-                    if selected_vehicle_name ~= "" then
-                        renderVehicleDetailsPanel(selected_vehicle_name)
-                    else
-                        imgui.SetCursorPos(imgui.ImVec2(20, 40))
-                        imgui.TextWrapped(iniData.settings.lang == 0 and u8("Selecteaza o categorie din stanga si apoi alege un vehicul pentru a-i vedea configuratia completa.") or "Select a category from the left and then choose a vehicle to see its complete configuration.")
-                    end
-                imgui.EndChild()
+                HH_UI.renderVehicles(vehicle_categories, vehiclesData)
 
             elseif active_tab == 4 then
                 HH_UI.renderCrates(cratesData)
@@ -12282,30 +14284,10 @@ end, function(player)
                     local themeHovered = imgui.GetStyle().Colors[imgui.Col.ButtonHovered]
                     local themeActive = imgui.GetStyle().Colors[imgui.Col.ButtonActive]
 
-                    for idx, sys_name in ipairs(sys_buttons) do
-                        local isSelected = (selected_system == idx)
-                        
-                        -- Alegem numele corect in functie de limba
-                        local displayName = (iniData.settings.lang == 0) and u8(sys_name) or sys_buttons_en[idx]
-                        
-                        if isSelected then
-                            imgui.PushStyleColor(imgui.Col.Button, themeActive)
-                        else
-                            imgui.PushStyleColor(imgui.Col.Button, themeButton)
-                        end
-                        imgui.PushStyleColor(imgui.Col.ButtonHovered, themeHovered)
-                        imgui.PushStyleColor(imgui.Col.ButtonActive, themeActive)
-                        imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1, 1, 1, 1))
-
-                        imgui.PushStyleVar(imgui.StyleVar.ButtonTextAlign, imgui.ImVec2(0.07, 0.5))
-                        local sysNavPressed = imgui.Button(imgui.pre("chevron") .. displayName .. "##sys_btn_" .. idx, imgui.ImVec2(170, 30))
-                        imgui.PopStyleVar()
-                        if sysNavPressed then
-                            selected_system = idx
-                        end
-                        
-                        imgui.PopStyleColor(4)
-                    end
+                    local sysNames = {}
+                    for i, n in ipairs(sys_buttons) do sysNames[i] = (iniData.settings.lang == 0) and u8(n) or (sys_buttons_en[i] or n) end
+                    local navGo = HH_UI.secNav("sys", sysNames, selected_system)
+                    if navGo then selected_system = navGo end
                 imgui.EndChild()
                 imgui.EndChild()
 
@@ -12313,12 +14295,14 @@ end, function(player)
 
                 -- [ PANEL DREAPTA: RENDERING DETALIAT LOCAL ] --
                 imgui.BeginChild("SystemDetailsDisplayArea", imgui.ImVec2(0, 0), true)
+                    if selected_system ~= 0 then HH_UI.specPage("sys", selected_system, sysNames[selected_system]) end
                     if selected_system == 0 then
-                        imgui.SetCursorPos(imgui.ImVec2(30, 40))
-                        local msg = (iniData.settings.lang == 0) and u8("Selecteaza un sistem din partea stanga pentru a vizualiza informatiile detaliate.") or "Select a system from the left to view detailed information."
-                        imgui.TextColored(imgui.ImVec4(0, 1, 0.95, 1), msg)
+                        local isROg = (iniData.settings.lang == 0)
+                        local gridGo = HH_UI.secGrid("sys", isROg and "Sisteme" or "Systems", "layer",
+                            isROg and "Ghidul sistemelor de pe server. Alege unul ca sa vezi detaliile." or "A guide to the server's systems. Pick one to see the details.", sysNames)
+                        if gridGo then selected_system = gridGo end
 
-                    elseif selected_system == 1 then -- MISIUNI
+                    elseif HH_UI.fullOpen and selected_system == 1 then -- MISIUNI
                     imgui.TextColored(imgui.ImVec4(0, 1, 1, 1), (iniData.settings.lang == 0) and u8("--- SISTEMUL DE MISIUNI ---") or "--- MISSION SYSTEM ---")
                     imgui.Separator()
                     
@@ -12360,7 +14344,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextDisabled((iniData.settings.lang == 0) and u8("Nota: Misiunile NEA MIREL si CATALIN sunt specifice evenimentelor.") or "Note: NEA MIREL and CATALIN missions are event-specific.")
 
-                    elseif selected_system == 2 then -- BUNKER
+                    elseif HH_UI.fullOpen and selected_system == 2 then -- BUNKER
                     if iniData.settings.lang == 0 then
                     imgui.TextColored(imgui.ImVec4(1.0, 0.8, 0.0, 1.0), "--- SISTEMUL DE BUNKER ---")
                     imgui.Separator()
@@ -12531,7 +14515,7 @@ end, function(player)
                                     imgui.EndChild()
                                     imgui.TextColored(imgui.ImVec4(1, 0.3, 0.3, 1), "Note: Command /buybunker (Lvl 10). Stock is lost on relocation!")
                                 end
-                     elseif selected_system == 3 then -- JOB GOAL
+                     elseif HH_UI.fullOpen and selected_system == 3 then -- JOB GOAL
                     local isRO = (iniData.settings.lang == 0)
                     if isRO then
                         imgui.TextColored(imgui.ImVec4(0.0, 1.0, 0.0, 1.0), "--- SISTEM JOB GOAL ---")
@@ -12570,7 +14554,7 @@ end, function(player)
                             imgui.TextWrapped("Players who contribute to the individual threshold at least 5 out of 7 days in a week are automatically rewarded. Reset: Monday.")
                         imgui.EndChild()
                     end
-                    elseif selected_system == 4 then -- CUFAR
+                    elseif HH_UI.fullOpen and selected_system == 4 then -- CUFAR
                     local isRO = (iniData.settings.lang == 0)
                     
                     imgui.TextColored(imgui.ImVec4(1.0, 0.5, 0.0, 1.0), isRO and u8("--- SISTEM CUFAR (REWARDS) ---") or "--- CHEST SYSTEM (REWARDS) ---")
@@ -12612,7 +14596,7 @@ end, function(player)
                     
                     imgui.TextDisabled(isRO and u8("Nota: Daca ai Premium Permanent, la Tier 10 primesti 75 Gold in loc de abonament.") or "Note: If you have Permanent Premium, at Tier 10 you receive 75 Gold instead of the subscription.")
 
-                 elseif selected_system == 5 then -- SKINURI SPECIALE
+                 elseif HH_UI.fullOpen and selected_system == 5 then -- SKINURI SPECIALE
                     local isRO = (iniData.settings.lang == 0)
                     imgui.TextColored(imgui.ImVec4(0.4, 0.8, 1.0, 1.0), isRO and u8("--- UPGRADE SKINURI SPECIALE ---") or "--- SPECIAL SKIN UPGRADE ---")
                     imgui.Separator()
@@ -12666,7 +14650,7 @@ end, function(player)
                         imgui.TextWrapped(isRO and u8("Raritati: Legendary (4 bonusuri spec. >= 20%%), Very Rare (3 bonusuri spec. >= 15%%), Uncommon (2 bonusuri spec. >= 10%%), Common (Restul).") or "Rarities: Legendary (4 spec. bonuses >= 20%%), Very Rare (3 spec. bonuses >= 15%%), Uncommon (2 spec. bonuses >= 10%%), Common (Rest).")
                     imgui.EndChild()
 
-                    elseif selected_system == 6 then -- CLAN XP
+                    elseif HH_UI.fullOpen and selected_system == 6 then -- CLAN XP
                     local lang = iniData.settings.lang
                             if lang == 0 then
                                 imgui.TextColored(imgui.ImVec4(0, 1, 1, 1), ">>> AVANSAT: SISTEM BENEFICII CLAN (LVL 1-30) <<<")
@@ -12852,7 +14836,7 @@ end, function(player)
                                 end
                             end
 
-                     elseif selected_system == 7 then -- ROB ATM
+                     elseif HH_UI.fullOpen and selected_system == 7 then -- ROB ATM
                     imgui.BeginChild("RobATMDetails", imgui.ImVec2(0, 0), true)
                             
                             if iniData.settings.lang == 0 then
@@ -13083,7 +15067,7 @@ end, function(player)
                             end
 
                             imgui.EndChild() -- [FIX] inchide RobATMDetails
-                    elseif selected_system == 8 then -- ROB SOLO
+                    elseif HH_UI.fullOpen and selected_system == 8 then -- ROB SOLO
                     imgui.BeginChild("RobSoloDetails", imgui.ImVec2(0, 0), true)              
                             if iniData.settings.lang == 0 then
                                 imgui.SetWindowFontScale(1.2) 
@@ -13245,7 +15229,7 @@ end, function(player)
                             end
 
                             imgui.EndChild() -- [FIX] inchide RobSoloDetails
-                   elseif selected_system == 9 then -- Rob Team  
+                   elseif HH_UI.fullOpen and selected_system == 9 then -- Rob Team  
                                          if iniData.settings.lang == 0 then
                             imgui.SetWindowFontScale(1.2)  
                             imgui.Spacing()
@@ -13469,7 +15453,7 @@ end, function(player)
                             imgui.TextColored(imgui.ImVec4(0, 1, 0, 1), u8("[ (Stolen Jewels * 626$) - 20,000$ (Equipment) ] / Team Members"))
                         end
 
-                   elseif selected_system == 10 then -- ESCAPE
+                   elseif HH_UI.fullOpen and selected_system == 10 then -- ESCAPE
                     if iniData.settings.lang == 0 then
                         imgui.TextColored(imgui.ImVec4(1.0, 0.4, 0.0, 1.0), "--- ESCAPE ---")
                         imgui.Separator()
@@ -13496,7 +15480,7 @@ end, function(player)
                         imgui.EndChild()
                     end
 
-                elseif selected_system == 11 then -- JAIL
+                elseif HH_UI.fullOpen and selected_system == 11 then -- JAIL
                     local isRO = (iniData.settings.lang == 0)
                     local titleColor = imgui.ImVec4(0.9, 0.2, 0.2, 1.0)
                     local sectionColor = imgui.ImVec4(1.0, 0.8, 0.0, 1.0)
@@ -13547,7 +15531,7 @@ end, function(player)
 
                     imgui.EndChild()
 
-                    elseif selected_system == 12 then -- SKINURI FACTIUNI
+                    elseif HH_UI.fullOpen and selected_system == 12 then -- SKINURI FACTIUNI
                     local isRO = (iniData.settings.lang == 0)
 
                     imgui.TextColored(imgui.ImVec4(0.0, 0.6, 1.0, 1.0), isRO and u8("--- SKINURI FACTIUNI SI MODELE ---") or "--- FACTION SKINS AND MODELS ---")
@@ -13616,10 +15600,10 @@ end, function(player)
                         imgui.TextDisabled("  Rank 1: ID 241 | Rank 2: ID 133 | Rank 4-5: ID 181 | Rank 6: ID 100")
                     imgui.EndChild()
 
-                    elseif selected_system == 13 then -- LICENTE
+                    elseif HH_UI.fullOpen and selected_system == 13 then -- LICENTE
                         renderLicensesDetails()
 
-                   elseif selected_system == 14 then -- NIVELURI MINIME
+                   elseif HH_UI.fullOpen and selected_system == 14 then -- NIVELURI MINIME
                     local isRO = (iniData.settings.lang == 0)
 
                     -- Functie locala pentru emularea culorilor stil SAMP
@@ -13690,7 +15674,7 @@ end, function(player)
                         imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Sfat: Cresterea in nivel se face automat prin acumularea orelor jucate (PayDay).") or "Tip: Leveling up is done automatically by accumulating play hours (PayDay).")
                     imgui.EndChild()
 
-                    elseif selected_system == 15 then -- REFERRAL
+                    elseif HH_UI.fullOpen and selected_system == 15 then -- REFERRAL
                     local isRO = (iniData.settings.lang == 0)
 
                     imgui.TextColored(imgui.ImVec4(1.0, 1.0, 0.0, 1.0), isRO and u8("--- SISTEMUL DE REFERRAL ---") or "--- REFERRAL SYSTEM ---")
@@ -13745,7 +15729,7 @@ end, function(player)
 
                     imgui.EndChild()
 
-                   elseif selected_system == 16 then -- SAFEBOX
+                   elseif HH_UI.fullOpen and selected_system == 16 then -- SAFEBOX
                     local isRO = (iniData.settings.lang == 0)
 
                     imgui.TextColored(imgui.ImVec4(1.0, 1.0, 0.0, 1.0), isRO and u8("--- SISTEMUL DE SAFEBOX ---") or "--- SAFEBOX SYSTEM ---")
@@ -13806,7 +15790,7 @@ end, function(player)
 
                     imgui.EndChild()
                     
-                    elseif selected_system == 17 then -- VEHICULE TUTORIAL
+                    elseif HH_UI.fullOpen and selected_system == 17 then -- VEHICULE TUTORIAL
                     local isRO = (iniData.settings.lang == 0)
 
                     imgui.TextColored(imgui.ImVec4(0.0, 1.0, 0.0, 1.0), isRO and u8("--- VEHICULE TUTORIAL ---") or "--- TUTORIAL VEHICLES ---")
@@ -13843,7 +15827,7 @@ end, function(player)
 
                     imgui.EndChild()
 
-                    elseif selected_system == 18 then -- ECONOMIE TUTORIAL
+                    elseif HH_UI.fullOpen and selected_system == 18 then -- ECONOMIE TUTORIAL
                     local isRO = (iniData.settings.lang == 0)
                     
                     imgui.SetWindowFontScale(1.2) 
@@ -13898,7 +15882,7 @@ end, function(player)
                     imgui.EndChild()                    
                     imgui.SetWindowFontScale(1.0)  
 
-                    elseif selected_system == 19 then -- AMENZI SI CONFISCARI
+                    elseif HH_UI.fullOpen and selected_system == 19 then -- AMENZI SI CONFISCARI
                     local isRO = (iniData.settings.lang == 0)
 
                     imgui.TextColored(imgui.ImVec4(1.0, 0.4, 0.4, 1.0), isRO and u8("--- LEGISLATIE & AMENZI ---") or "--- LEGISLATION & FINES ---")
@@ -13944,7 +15928,7 @@ end, function(player)
 
                     imgui.EndChild()
 
-                    elseif selected_system == 20 then -- TRADER SHOP
+                    elseif HH_UI.fullOpen and selected_system == 20 then -- TRADER SHOP
                     local isRO = (iniData.settings.lang == 0)
                     imgui.TextColored(imgui.ImVec4(0.0, 0.8, 1.0, 1.0), isRO and u8("--- TRADER SHOP ---") or "--- TRADER SHOP ---")
                     imgui.Separator()
@@ -14021,7 +16005,7 @@ end, function(player)
                         imgui.EndChild()
 
                             imgui.EndChild() -- [FIX] inchide TraderMainBox
-                        elseif selected_system == 21 then -- Payday
+                        elseif HH_UI.fullOpen and selected_system == 21 then -- Payday
                         local isRO = (iniData.settings.lang == 0)
                         imgui.TextColored(imgui.ImVec4(0.0, 0.8, 1.0, 1.0), isRO and u8("--- PayDay ---") or "--- Payday ---")
                         imgui.Separator()
@@ -14062,7 +16046,8 @@ end, function(player)
                             imgui.EndChild()
                        
                     imgui.EndChild()
-                end            
+                end
+                    HH_UI.specEnd()            
                     imgui.EndChild() -- [FIX] inchide SystemDetailsDisplayArea
 
             -- [ PANEL DREAPTA: RENDERING AFACERI LOCAL ] --        
@@ -14093,28 +16078,10 @@ end, function(player)
                     local themeHovered = imgui.GetStyle().Colors[imgui.Col.ButtonHovered]
                     local themeActive = imgui.GetStyle().Colors[imgui.Col.ButtonActive]
 
-                    for idx, biz in ipairs(businesses) do
-                        local biz_label = isRO and u8(biz.ro) or biz.en
-                        local isSelected = (selected_biz == idx)
-                        
-                        if isSelected then
-                            imgui.PushStyleColor(imgui.Col.Button, themeActive)
-                        else
-                            imgui.PushStyleColor(imgui.Col.Button, themeButton)
-                        end
-                        imgui.PushStyleColor(imgui.Col.ButtonHovered, themeHovered)
-                        imgui.PushStyleColor(imgui.Col.ButtonActive, themeActive)
-                        imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1, 1, 1, 1))
-
-                        imgui.PushStyleVar(imgui.StyleVar.ButtonTextAlign, imgui.ImVec2(0.07, 0.5))
-                        local bizNavPressed = imgui.Button(imgui.pre("chevron") .. biz_label .. "##biz_btn_" .. idx, imgui.ImVec2(180, 30))
-                        imgui.PopStyleVar()
-                        if bizNavPressed then
-                            selected_biz = idx
-                        end
-                        
-                        imgui.PopStyleColor(4)
-                    end
+                    local bizNames = {}
+                    for i, bz in ipairs(businesses) do bizNames[i] = isRO and u8(bz.ro) or bz.en end
+                    local navGo = HH_UI.secNav("biz", bizNames, selected_biz)
+                    if navGo then selected_biz = navGo end
                 imgui.EndChild()
             imgui.EndChild()
 
@@ -14124,11 +16091,13 @@ end, function(player)
                 imgui.BeginChild("BizDetailsDisplayArea", imgui.ImVec2(0, 0), true)
                     local yellowColor, greenColor = imgui.ImVec4(1,1,0,1), imgui.ImVec4(0.27,0.65,0.39,1)
 
+                    if selected_biz ~= 0 then HH_UI.specPage("biz", selected_biz, bizNames[selected_biz]) end
                     if selected_biz == 0 then
-                        imgui.SetCursorPos(imgui.ImVec2(30, 40))
-                        imgui.TextColored(imgui.ImVec4(0, 1, 0.95, 1), isRO and u8("Selecteaza un tip de business din panoul stang pentru detalii.") or "Select a business type from the left panel for details.")
-                    
-                    elseif selected_biz == 1 then -- BANCI
+                        local gridGo = HH_UI.secGrid("biz", isRO and "Afaceri" or "Businesses", "building",
+                            isRO and "Toate tipurile de afaceri de pe server. Alege una ca sa vezi detaliile." or "Every business type on the server. Pick one to see the details.", bizNames)
+                        if gridGo then selected_biz = gridGo end
+
+                    elseif HH_UI.fullOpen and selected_biz == 1 then -- BANCI
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14177,7 +16146,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Bancile sunt marcate pe harta cu simbolul '$' de culoare verde.") or "Banks are marked on the map with a green '$' symbol.")
 
-                    elseif selected_biz == 2 then -- BENZINARII
+                    elseif HH_UI.fullOpen and selected_biz == 2 then -- BENZINARII
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14267,7 +16236,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Identificare: Benzinariile sunt marcate cu un camion pe harta.") or "Identification: Gas stations are marked with a fuel pump icon on the map.")
 
-                    elseif selected_biz == 3 then -- 24/7
+                    elseif HH_UI.fullOpen and selected_biz == 3 then -- 24/7
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14363,7 +16332,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Marcaj: Magazinele sunt reprezentate pe harta cu litera 'S' rosie.") or "Marker: Stores are represented on the map with a red 'S' letter.")
 
-                    elseif selected_biz == 4 then -- FAST FOODURI
+                    elseif HH_UI.fullOpen and selected_biz == 4 then -- FAST FOODURI
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14456,7 +16425,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.4), isRO and u8("Folositi scroll pentru a vedea toate locatiile.") or "Use scroll to see all locations.")
 
-                    elseif selected_biz == 5 then -- CLOTHING STORES
+                    elseif HH_UI.fullOpen and selected_biz == 5 then -- CLOTHING STORES
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14542,7 +16511,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Marcaj harta: Un tricou alb.") or "Map marker: A white t-shirt.")
                   
-                    elseif selected_biz == 6 then -- GUN SHOPS
+                    elseif HH_UI.fullOpen and selected_biz == 6 then -- GUN SHOPS
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14607,7 +16576,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Marcaj: Magazinele sunt marcate pe harta cu simbolul unui pistol.") or "Marker: Stores are marked on the map with a gun symbol.")
                   
-                    elseif selected_biz == 7 then -- CLUBURI SI BARURI
+                    elseif HH_UI.fullOpen and selected_biz == 7 then -- CLUBURI SI BARURI
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14685,7 +16654,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Marcaj: Cluburile sunt reprezentate pe harta cu 'S' alb sau o roata/discheta.") or "Marker: Clubs are represented on the map with a white 'S' or a wheel/disk icon.")
                     
-                    elseif selected_biz == 8 then -- RESTAURANTE
+                    elseif HH_UI.fullOpen and selected_biz == 8 then -- RESTAURANTE
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14748,7 +16717,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Identificare: Restaurantele sunt marcate cu o furculita si un cutit.") or "Identification: Restaurants are marked with a fork and knife.")
                    
-                    elseif selected_biz == 9 then -- PAY'N'SPRAY-URI
+                    elseif HH_UI.fullOpen and selected_biz == 9 then -- PAY'N'SPRAY-URI
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14818,7 +16787,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Identificare: Pay'n'Spray-urile sunt marcate pe harta cu o cutie de spray.") or "Identification: Pay'n'Spray locations are marked on the map with a spray can.")
                   
-                    elseif selected_biz == 10 then -- TUNINGURI
+                    elseif HH_UI.fullOpen and selected_biz == 10 then -- TUNINGURI
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14889,7 +16858,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Identificare: Service-urile sunt marcate cu o cheie rosie pe harta.") or "Identification: Tuning shops are marked with a red wrench on the map.")
                     
-                    elseif selected_biz == 11 then -- ARENE
+                    elseif HH_UI.fullOpen and selected_biz == 11 then -- ARENE
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -14953,7 +16922,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Sfat: Foloseste [/gps] pentru a localiza arenele rapid.") or "Tip: Use [/gps] to locate arenas quickly.")
 
-                    elseif selected_biz == 12 then -- CNN
+                    elseif HH_UI.fullOpen and selected_biz == 12 then -- CNN
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -15032,7 +17001,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Informatie: Poti publica anunturi doar daca te afli langa un studio.") or "Information: You can only post ads if you are near a studio.")
 
-                    elseif selected_biz == 13 then -- RENT
+                    elseif HH_UI.fullOpen and selected_biz == 13 then -- RENT
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -15099,7 +17068,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Identificare: Locatiile Rent sunt marcate cu o masina alba pe harta.") or "Identification: Rent locations are marked with a white car on the map.")
 
-                    elseif selected_biz == 14 then -- WHITE WEAPONS
+                    elseif HH_UI.fullOpen and selected_biz == 14 then -- WHITE WEAPONS
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -15173,7 +17142,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Marcaj: Locatiile sunt reprezentate pe harta printr-o sabie/cutit.") or "Marker: Locations are represented on the map by a sword/knife.")
 
-                    elseif selected_biz == 15 then -- SEX SHOPURI
+                    elseif HH_UI.fullOpen and selected_biz == 15 then -- SEX SHOPURI
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -15244,7 +17213,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Informatie: Aceste locatii sunt marcate de obicei cu o buza rosie pe harta.") or "Information: These locations are usually marked with red lips on the map.")
 
-                   elseif selected_biz == 16 then -- POKER CASINO
+                   elseif HH_UI.fullOpen and selected_biz == 16 then -- POKER CASINO
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -15317,7 +17286,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Actiuni: Check, Bet, Fold, All-in.") or "Actions: Check, Bet, Fold, All-in.")
 
-                   elseif selected_biz == 17 then -- CAR INSURANCE
+                   elseif HH_UI.fullOpen and selected_biz == 17 then -- CAR INSURANCE
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -15377,7 +17346,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Sfat: Asigurarea se consuma automat cand masina explodeaza.") or "Tip: Insurance is automatically consumed when the car explodes.")
                     
-                    elseif selected_biz == 18 then -- PUBG ARENA
+                    elseif HH_UI.fullOpen and selected_biz == 18 then -- PUBG ARENA
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -15433,7 +17402,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Parasire: /leavepubg (doar in lobby).") or "Leave: /leavepubg (lobby only).")
 
-                    elseif selected_biz == 19 then -- CAR COLOR
+                    elseif HH_UI.fullOpen and selected_biz == 19 then -- CAR COLOR
                          local w = imgui.GetWindowWidth() - 40
                             imgui.SetWindowFontScale(1.5)
                             local title = " C A R - C O L O R "
@@ -15569,7 +17538,7 @@ end, function(player)
                                 imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), "Tip: You can test colors before buying them permanently.")
                             end
                     
-                    elseif selected_biz == 20 then -- ALTE BIZURI
+                    elseif HH_UI.fullOpen and selected_biz == 20 then -- ALTE BIZURI
                     local isRO = (iniData.settings.lang == 0)
                     local w = 510
                     
@@ -15627,6 +17596,7 @@ end, function(player)
                     imgui.Separator()
                     imgui.TextColored(imgui.ImVec4(1, 1, 1, 0.6), isRO and u8("Sfat: Foloseste /gps -> Business-uri pentru lista completa.") or "Tip: Use /gps -> Businesses for the full list.")
                     end
+                    HH_UI.specEnd()
                 imgui.EndChild()
 
             elseif active_tab == 7 then -- Shop Tab
@@ -15655,36 +17625,24 @@ end, function(player)
                     local themeHovered = imgui.GetStyle().Colors[imgui.Col.ButtonHovered]
                     local themeActive = imgui.GetStyle().Colors[imgui.Col.ButtonActive]
 
-                    for _, idx in ipairs(shop_order) do
-                        local name = shop_items[idx]
-                        local isSelected = (selected_shop == idx)
-                        
-                        if isSelected then
-                            imgui.PushStyleColor(imgui.Col.Button, themeActive)
-                        else
-                            imgui.PushStyleColor(imgui.Col.Button, themeButton)
-                        end
-                        imgui.PushStyleColor(imgui.Col.ButtonHovered, themeHovered)
-                        imgui.PushStyleColor(imgui.Col.ButtonActive, themeActive)
-                        imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1, 1, 1, 1))
-
-                        imgui.PushStyleVar(imgui.StyleVar.ButtonTextAlign, imgui.ImVec2(0.07, 0.5))
-                        local shopNavPressed = imgui.Button(imgui.pre("chevron") .. name .. "##shop_btn_" .. idx, imgui.ImVec2(180, 30))
-                        imgui.PopStyleVar()
-                        if shopNavPressed then
-                            selected_shop = idx 
-                        end
-                        
-                        imgui.PopStyleColor(4)
-                    end
+                    local shopNames = shop_items
+                    local navGo = HH_UI.secNav("shop", shopNames, selected_shop, shop_order)
+                    if navGo then selected_shop = navGo end
                 imgui.EndChild() 
             imgui.EndChild() 
 
             imgui.SameLine()
 
             imgui.BeginChild("ShopContent", imgui.ImVec2(0, 0), true)
-                
-                if selected_shop == 1 then -- PREMIUM ACCOUNT
+                if selected_shop == 0 then
+                    local gridGo = HH_UI.secGrid("shop", "Shop", "cart",
+                        isRO and "Tot ce poti cumpara din /shop. Alege o categorie ca sa vezi detaliile." or "Everything you can buy in /shop. Pick a category to see the details.", shop_items, shop_order)
+                    if gridGo then selected_shop = gridGo end
+                else
+                    HH_UI.specPage("shop", selected_shop, shop_items[selected_shop])
+                end
+
+                if HH_UI.fullOpen and selected_shop == 1 then -- PREMIUM ACCOUNT
                     imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- CONT PREMIUM ---") or "--- PREMIUM ACCOUNT ---")
                     imgui.Separator()
                     imgui.Spacing()
@@ -15723,7 +17681,7 @@ end, function(player)
                         end
                     imgui.EndChild()
 
-            elseif selected_shop == 2 then -- VOUCHERE
+            elseif HH_UI.fullOpen and selected_shop == 2 then -- VOUCHERE
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- VOUCHERE ---") or "--- VOUCHERS ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -15759,7 +17717,7 @@ end, function(player)
                 imgui.TextWrapped(isRO and u8("Dialogul ofera paginatie (<<< >>>) daca ai prea multe vouchere si afiseaza dinamic numarul lor.") 
                 or "The dialog offers pagination (<<< >>>) if you have too many vouchers and displays their number dynamically.")
 
-                elseif selected_shop == 3 then -- BUY GOLD
+                elseif HH_UI.fullOpen and selected_shop == 3 then -- BUY GOLD
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- CUMPARA GOLD ---") or "--- BUY GOLD ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -15788,7 +17746,7 @@ end, function(player)
                     end
                 imgui.EndChild()
 
-                elseif selected_shop == 4 then -- GOLD VEHICLES
+                elseif HH_UI.fullOpen and selected_shop == 4 then -- GOLD VEHICLES
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- VEHICULE GOLD ---") or "--- GOLD VEHICLES ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -15856,7 +17814,7 @@ end, function(player)
                     end
                 imgui.EndChild()
 
-                elseif selected_shop == 5 then -- HIDDEN COLOR
+                elseif HH_UI.fullOpen and selected_shop == 5 then -- HIDDEN COLOR
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- HIDDEN COLOR ---") or "--- HIDDEN COLOR ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -15900,7 +17858,7 @@ end, function(player)
                     end
                 imgui.EndChild()
 
-                elseif selected_shop == 6 then -- EXTRA VEHICLE SLOT
+                elseif HH_UI.fullOpen and selected_shop == 6 then -- EXTRA VEHICLE SLOT
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- EXTRA VEHICLE SLOT ---") or "--- EXTRA VEHICLE SLOT ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -15940,7 +17898,7 @@ end, function(player)
                     end
                 imgui.EndChild()
 
-                elseif selected_shop == 7 then -- VEHICLE KM RESET
+                elseif HH_UI.fullOpen and selected_shop == 7 then -- VEHICLE KM RESET
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- RESETARE KM VEHICUL ---") or "--- VEHICLE KM RESET ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -15979,7 +17937,7 @@ end, function(player)
                     end
                 imgui.EndChild()
 
-                elseif selected_shop == 8 then -- VIP CAR
+                elseif HH_UI.fullOpen and selected_shop == 8 then -- VIP CAR
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- VIP CAR ---") or "--- VIP CAR ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16019,7 +17977,7 @@ end, function(player)
                 imgui.TextWrapped(isRO and u8("Nota: Vehiculele eligibile includ: Infernus, Bullet, Banshee, NRG-500, Sultan si multe altele (verifica lista completa in /v).") 
                 or "Note: Eligible vehicles include: Infernus, Bullet, Banshee, NRG-500, Sultan and many others (check full list in /v).")
 
-                elseif selected_shop == 9 then -- VEHICLE AGE
+                elseif HH_UI.fullOpen and selected_shop == 9 then -- VEHICLE AGE
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- VEHICLE AGE ---") or "--- VEHICLE AGE ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16059,7 +18017,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 10 then -- VEHICLE 3D TEXT
+                elseif HH_UI.fullOpen and selected_shop == 10 then -- VEHICLE 3D TEXT
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- VEHICUL CU 3D TEXT ---") or "--- VEHICLE 3D TEXT ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16099,7 +18057,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 11 then -- EXTRA FAVORITE SLOT
+                elseif HH_UI.fullOpen and selected_shop == 11 then -- EXTRA FAVORITE SLOT
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- SLOT FAVORITE EXTRA ---") or "--- EXTRA FAVORITE SLOT ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16136,7 +18094,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 12 then -- VEHICLE COLORED PLATE
+                elseif HH_UI.fullOpen and selected_shop == 12 then -- VEHICLE COLORED PLATE
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- PLACUTA INMATRICULARE COLORATA ---") or "--- COLORED VEHICLE PLATE ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16174,7 +18132,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 13 then -- HOUSE INTERIORS
+                elseif HH_UI.fullOpen and selected_shop == 13 then -- HOUSE INTERIORS
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- INTERIOARE CASA ---") or "--- HOUSE INTERIORS ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16212,7 +18170,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 14 then -- HOUSE GARAGE
+                elseif HH_UI.fullOpen and selected_shop == 14 then -- HOUSE GARAGE
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- GARAJ CASA ---") or "--- HOUSE GARAGE ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16254,7 +18212,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 15 then -- CLANS
+                elseif HH_UI.fullOpen and selected_shop == 15 then -- CLANS
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- CLANURI ---") or "--- CLANS ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16294,7 +18252,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 16 then -- CLAN NAME & TAG CHANGE
+                elseif HH_UI.fullOpen and selected_shop == 16 then -- CLAN NAME & TAG CHANGE
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- SCHIMBARE NUME & TAG CLAN ---") or "--- CLAN NAME & TAG CHANGE ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16334,7 +18292,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 17 then -- CLAN COLOR
+                elseif HH_UI.fullOpen and selected_shop == 17 then -- CLAN COLOR
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- CULOARE CLAN ---") or "--- CLAN COLOR ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16372,7 +18330,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()    
 
-                elseif selected_shop == 18 then -- CLAN HQ CLAIM
+                elseif HH_UI.fullOpen and selected_shop == 18 then -- CLAN HQ CLAIM
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- REVENDICARE HQ CLAN ---") or "--- CLAN HQ CLAIM ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16410,7 +18368,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 19 then -- CLAN HQ INTERIOR
+                elseif HH_UI.fullOpen and selected_shop == 19 then -- CLAN HQ INTERIOR
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- INTERIOR HQ CLAN ---") or "--- CLAN HQ INTERIOR ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16448,7 +18406,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 20 then -- CLEAR FACTION PUNISH
+                elseif HH_UI.fullOpen and selected_shop == 20 then -- CLEAR FACTION PUNISH
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- CLEAR FACTION PUNISH ---") or "--- CLEAR FACTION PUNISH ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16486,7 +18444,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 21 then -- CHANGE NICKNAME
+                elseif HH_UI.fullOpen and selected_shop == 21 then -- CHANGE NICKNAME
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- SCHIMBARE NUME ---") or "--- CHANGE NICKNAME ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16523,7 +18481,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 22 then -- CLEAR WARN
+                elseif HH_UI.fullOpen and selected_shop == 22 then -- CLEAR WARN
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- STERGE AVERTISMENT (WARN) ---") or "--- CLEAR WARN ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16561,7 +18519,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 23 then -- CHANGE SEX
+                elseif HH_UI.fullOpen and selected_shop == 23 then -- CHANGE SEX
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- SCHIMBARE SEX ---") or "--- CHANGE SEX ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16599,7 +18557,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 24 then -- SAFEBOX
+                elseif HH_UI.fullOpen and selected_shop == 24 then -- SAFEBOX
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- SAFEBOX ---") or "--- SAFEBOX ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16662,7 +18620,7 @@ end, function(player)
                     imgui.Separator()
                 imgui.EndChild()
 
-                elseif selected_shop == 25 then -- MARATHON
+                elseif HH_UI.fullOpen and selected_shop == 25 then -- MARATHON
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- MARATON ---") or "--- MARATHON ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16713,7 +18671,7 @@ end, function(player)
                     for _, s in ipairs(steps) do imgui.BulletText(u8(s)) end
                 imgui.EndChild()
 
-                elseif selected_shop == 26 then -- PRIVATE FREQUENCY
+                elseif HH_UI.fullOpen and selected_shop == 26 then -- PRIVATE FREQUENCY
                 imgui.TextColored(imgui.ImVec4(1, 0.8, 0, 1), isRO and u8("--- FRECVENTA PRIVATA ---") or "--- PRIVATE FREQUENCY ---")
                 imgui.Separator()
                 imgui.Spacing()
@@ -16745,12 +18703,13 @@ end, function(player)
                     imgui.TextWrapped(isRO and u8("Comanda pentru a vorbi (necesita Walkie-Talkie din 24/7).") or "Command to speak (requires Walkie-Talkie from 24/7).")
                 imgui.EndChild()
 
-                elseif selected_shop == 27 then -- VIP ACCOUNT
+                elseif HH_UI.fullOpen and selected_shop == 27 then -- VIP ACCOUNT
                     imgui.shopVipDetails(false)
 
-                else
+                elseif false then
                     imgui.Text(isRO and u8("Selecteaza o categorie din stanga.") or "Select a category from the left.")
                 end
+                    HH_UI.specEnd()
             imgui.EndChild() 
             
             elseif active_tab == 8 then
@@ -16765,6 +18724,13 @@ end, function(player)
         end
 
     imgui.EndChild()
+
+    -- [ MENIU DREAPTA (optional) + BARA DE STARE ] --
+    local navClicked2 = HH_UI.afterContent(tabs, active_tab)
+    if navClicked2 then
+        active_tab = navClicked2
+        if search_buffer[0] ~= 0 then ffi.copy(search_buffer, "") end
+    end
 
     imgui.End()
     imgui.PopStyleVar()
@@ -17145,11 +19111,11 @@ end
     local cGray  = "{B4B4B4}"
     sampAddChatMessage(cGray .. "______________________________________________________", -1)    
     if iniData.settings.lang == 0 then
-        sampAddChatMessage(string.format("%s>> %sScriptul %sHelper Help v1.2 %sa fost incarcat cu succes!", cMain, cWhite, cMain, cWhite), -1)
+        sampAddChatMessage(string.format("%s>> %sScriptul %sHelper Help v1.5 %sa fost incarcat cu succes!", cMain, cWhite, cMain, cWhite), -1)
         sampAddChatMessage(string.format("%s>> %sFoloseste comanda %s/%s %ssau tasta %s[%s] %spentru meniu.", cMain, cWhite, cMain, iniData.settings.cmd, cWhite, cMain, activeKeysStr, cWhite), -1)
         sampAddChatMessage(string.format("%s>> %sDiscord Support: %sallecsei %s| Inspirat de la %sTupi & Madalin", cMain, cWhite, cMain, cWhite, cWhite), -1)        
     else
-        sampAddChatMessage(string.format("%s>> %sScript %sHelper Help v1.2 %shas been successfully loaded!", cMain, cWhite, cMain, cWhite), -1)
+        sampAddChatMessage(string.format("%s>> %sScript %sHelper Help v1.5 %shas been successfully loaded!", cMain, cWhite, cMain, cWhite), -1)
         sampAddChatMessage(string.format("%s>> %sUse command %s/%s %sor key %s[%s] %sfor the menu.", cMain, cWhite, cMain, iniData.settings.cmd, cWhite, cMain, activeKeysStr, cWhite), -1)
         sampAddChatMessage(string.format("%s>> %sDiscord Support: %sallecsei %s| Inspired by %sTupi & Madalin", cMain, cWhite, cMain, cWhite, cWhite), -1)        
     end
@@ -17160,10 +19126,11 @@ end
         wait(0)
         HH_UI.tick(WinState[0])
 
+        HH_UI.dutyMoveTick()
         local x = iniData.settings.hduty_x 
         local y = iniData.settings.hduty_y 
 
-        if isHelperDuty then
+        if isHelperDuty or HH_UI.dutyMoveBuf[0] then
             local textPrimaParte = "Helper Duty "
             local textADouaParte = "(ON)"
 
