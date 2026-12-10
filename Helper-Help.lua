@@ -1,7 +1,7 @@
-script_name("Helper Help v1.6")
+script_name("Helper Help v1.7")
 script_author("allecsei") 
 script_description("Inspirat dupa Tupi & Madalin") 
-script_version("1.6")
+script_version("1.7")
 
 local WANT_FONT = true  -- fa-solid-900.ttf in resource\fonts (false daca scriptul nu foloseste Font Awesome)
 local WANT_FA6  = true  -- fAwesome6.lua in lib (false daca scriptul nu il foloseste)
