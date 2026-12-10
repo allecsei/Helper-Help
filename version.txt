@@ -1,3 +1,2 @@
-1.5
-Actualizare automata din GitHub (buton in Setari -> General si comanda /hhupdate)
-Sesiunea curenta pe zi / saptamana / luna / perioada personalizata
+1.6
+
