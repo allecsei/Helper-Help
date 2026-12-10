@@ -1,7 +1,7 @@
-script_name("Helper Help v1.5")
+script_name("Helper Help v1.6")
 script_author("allecsei") 
 script_description("Inspirat dupa Tupi & Madalin") 
-script_version("1.5")
+script_version("1.6")
 
 local WANT_FONT = true  -- fa-solid-900.ttf in resource\fonts (false daca scriptul nu foloseste Font Awesome)
 local WANT_FA6  = true  -- fAwesome6.lua in lib (false daca scriptul nu il foloseste)
@@ -616,7 +616,6 @@ local iniData = inicfg.load({
         greet_en = "Hi!",
         modern_ui = true,
         nav_pos = 1,
-        auto_update = true,
         ses_mode = 1,   -- 1 reload, 2 zi, 3 saptamana, 4 luna, 5 personalizat
         ses_start = 0,
         ses_end = 0
@@ -8894,7 +8893,7 @@ function HH_UI.dutyMoveTick()
 end
 
 -- =====================================================================
--- [ ACTUALIZARE AUTOMATA DIN GITHUB ] --
+-- [ VERIFICARE MANUALA A ACTUALIZARILOR DIN GITHUB ] --
 -- version.txt (pe GitHub): prima linie = versiunea (ex. 1.6), restul = noutati (optional)
 -- =====================================================================
 HH_UI.upd = {
@@ -8904,14 +8903,12 @@ HH_UI.upd = {
         return v or "1.5"
     end)(),
     urlVer  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/version.txt",
-    urlLua  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/Helper-Help.lua",
     state   = "idle",   -- idle / checking / latest / available / downloading / done / error
     latest  = nil,
     notes   = {},
     msg     = nil,
     t0      = 0,
 }
-HH_UI.updAutoBuf = imgui.new.bool(iniData.settings.auto_update ~= false)
 
 function HH_UI.updChat(ro, en)
     sampAddChatMessage("{f54242}[HelperHelp]{ffffff} " .. ((iniData.settings.lang == 0) and ro or en), -1)
@@ -8964,10 +8961,10 @@ function HH_UI.updTmp(name)
     return (os.getenv("TEMP") or getWorkingDirectory()) .. "\\" .. name
 end
 
--- verifica version.txt; auto = pornit automat la incarcare
-function HH_UI.updCheck(auto)
+-- Verifica doar versiunea; instalarea ramane manuala, in afara scriptului.
+function HH_UI.updCheck()
     local u = HH_UI.upd
-    if u.state == "checking" or u.state == "downloading" then return end
+    if u.state == "checking" then return end
     u.state, u.msg = "checking", nil
     HH_UI.updDownload(u.urlVer, HH_UI.updTmp("hh_version.txt"), function(ok, path)
         local txt
@@ -8980,7 +8977,6 @@ function HH_UI.updCheck(auto)
         if not ver then
             u.state = "error"
             u.msg = (iniData.settings.lang == 0) and "Nu am putut citi version.txt de pe GitHub." or "Could not read version.txt from GitHub."
-            if not auto then HH_UI.updChat(u.msg, u.msg) end
             return
         end
         u.latest, u.notes = ver, {}
@@ -8993,72 +8989,9 @@ function HH_UI.updCheck(auto)
             u.state = "available"
             HH_UI.updChat("Versiune noua disponibila: {f54242}v" .. ver .. "{ffffff} (ai v" .. u.cur .. ").",
                           "New version available: {f54242}v" .. ver .. "{ffffff} (you have v" .. u.cur .. ").")
-            if auto and iniData.settings.auto_update ~= false then
-                HH_UI.updInstall()
-            else
-                HH_UI.updChat("Foloseste {f54242}/hhupdate{ffffff} sau Setari -> General -> Actualizare.",
-                              "Use {f54242}/hhupdate{ffffff} or Settings -> General -> Update.")
-            end
         else
             u.state = "latest"
-            if not auto then HH_UI.updChat("Ai deja ultima versiune (v" .. u.cur .. ").", "You already have the latest version (v" .. u.cur .. ").") end
         end
-    end)
-end
-
--- descarca Helper-Help.lua nou, il verifica si inlocuieste scriptul curent
-function HH_UI.updInstall()
-    local u = HH_UI.upd
-    if u.state == "downloading" then return end
-    u.state, u.msg = "downloading", nil
-    HH_UI.updChat("Se descarca actualizarea...", "Downloading the update...")
-    local me = thisScript().path
-    local tmp = me .. ".new"
-    HH_UI.updDownload(u.urlLua, tmp, function(ok)
-        local data
-        if ok then
-            local f = io.open(tmp, "rb")
-            if f then data = f:read("*a"); f:close() end
-        end
-        local err
-        if not data or #data < 50000 then
-            err = "fisierul descarcat e gol sau incomplet"
-        elseif not data:find("script_name", 1, true) then
-            err = "fisierul descarcat nu e scriptul"
-        else
-            local fn, e = loadstring(data:gsub("^\239\187\191", ""), "update")
-            if not fn then err = "fisierul descarcat are erori (" .. tostring(e):sub(1, 80) .. ")" end
-        end
-        if err then
-            os.remove(tmp)
-            u.state = "error"
-            u.msg = "Actualizare esuata: " .. err .. "."
-            HH_UI.updChat(u.msg, "Update failed: " .. err .. ".")
-            return
-        end
-        -- pastram o copie a versiunii vechi (.bak) si punem versiunea noua in locul ei
-        os.remove(me .. ".bak")
-        os.rename(me, me .. ".bak")
-        local okR = os.rename(tmp, me)
-        if not okR then
-            local w = io.open(me, "wb")
-            if w then w:write(data); w:close(); okR = true end
-            os.remove(tmp)
-        end
-        if not okR then
-            os.rename(me .. ".bak", me)
-            u.state = "error"
-            u.msg = "Actualizare esuata: nu am putut inlocui fisierul."
-            HH_UI.updChat(u.msg, "Update failed: could not replace the file.")
-            return
-        end
-        u.state = "done"
-        HH_UI.updChat("Actualizat la {f54242}v" .. tostring(u.latest) .. "{ffffff}! Scriptul se reincarca...",
-                      "Updated to {f54242}v" .. tostring(u.latest) .. "{ffffff}! Reloading the script...")
-        lua_thread.create(function()
-            wait(800)
-            thisScript():reload()
-        end)
     end)
 end
 
@@ -9069,7 +9002,7 @@ function HH_UI.updCard()
     local u = HH_UI.upd
     HH_SET.beginCard("set_update", 0)
         HH_SET.cardTitle("sync", L("Actualizare", "Update"),
-            L("Scriptul verifica singur pe GitHub daca exista o versiune noua.", "The script checks GitHub for a new version by itself."))
+            L("Verifica manual daca exista o versiune noua pe GitHub.", "Manually check GitHub for a new version."))
         imgui.Text(L("Versiunea ta: ", "Your version: "))
         imgui.SameLine(0, 0)
         imgui_real.TextColored(V4(0.3, 0.95, 0.45, 1), "v" .. u.cur)
@@ -9086,8 +9019,6 @@ function HH_UI.updCard()
             checking    = L("Se verifica...", "Checking..."),
             latest      = L("Ai ultima versiune.", "You have the latest version."),
             available   = L("Exista o versiune noua!", "A new version is available!"),
-            downloading = L("Se descarca...", "Downloading..."),
-            done        = L("Actualizat. Se reincarca...", "Updated. Reloading..."),
         })[u.state]
         if u.state == "error" and u.msg then
             imgui_real.TextColored(V4(1, 0.4, 0.4, 1), u.msg)
@@ -9101,20 +9032,9 @@ function HH_UI.updCard()
         end
         imgui.Spacing()
 
-        local busy = u.state == "checking" or u.state == "downloading" or u.state == "done"
-        if u.state == "available" then
-            if HH_SET.pill(imgui.pre("sync") .. L("Actualizeaza acum", "Update now") .. "##upd_install", true, imgui.ImVec2(190, 0)) and not busy then
-                HH_UI.updInstall()
-            end
-            imgui.SameLine()
-        end
+        local busy = u.state == "checking"
         if HH_SET.pill(imgui.pre("search") .. L("Verifica actualizari", "Check for updates") .. "##upd_check", false, imgui.ImVec2(190, 0)) and not busy then
-            HH_UI.updCheck(false)
-        end
-        imgui.SameLine()
-        if imgui.Checkbox(L("Actualizeaza automat la pornire", "Update automatically on start") .. "##upd_auto", HH_UI.updAutoBuf) then
-            iniData.settings.auto_update = HH_UI.updAutoBuf[0]
-            inicfg.save(iniData, directIni)
+            HH_UI.updCheck()
         end
     HH_SET.endCard()
 end
@@ -18979,6 +18899,32 @@ function main()
     )
     helperPointsOverlayFrame.HideCursor = true
 
+    local dutyOverlayFrame = imgui.OnFrame(
+        function()
+            return (isHelperDuty or HH_UI.dutyMoveBuf[0]) and not isPauseMenuActive()
+        end,
+        function()
+            local x, y = iniData.settings.hduty_x, iniData.settings.hduty_y
+            local flags = imgui.WindowFlags.NoResize + imgui.WindowFlags.NoScrollbar
+                        + imgui.WindowFlags.NoCollapse + imgui.WindowFlags.NoBackground
+                        + imgui.WindowFlags.AlwaysAutoResize + imgui.WindowFlags.NoTitleBar
+                        + imgui.WindowFlags.NoSavedSettings + imgui.WindowFlags.NoInputs
+            local pulse = (math.sin(os.clock() * 5) + 1) / 2
+            local green = 160 + pulse * 95
+
+            imgui.SetNextWindowPos(imgui.ImVec2(x, y), imgui.Cond.Always)
+            imgui.PushStyleVarVec2(imgui.StyleVar.WindowPadding, imgui.ImVec2(0, 0))
+            imgui.PushStyleVarFloat(imgui.StyleVar.WindowBorderSize, 0)
+            imgui.Begin("##helper_duty_overlay", nil, flags)
+                imgui_real.TextColored(imgui_real.ImVec4(1.0, 0.72, 0.44, 1.0), "Helper Duty ")
+                imgui.SameLine(0, 0)
+                imgui_real.TextColored(imgui_real.ImVec4(0, green / 255, 0, 1), "(ON)")
+            imgui.End()
+            imgui.PopStyleVar(2)
+        end
+    )
+    dutyOverlayFrame.HideCursor = true
+
     -- [ HANDLER PENTRU HELPER DUTY ] --
 sampevents.onServerMessage = function(color, text)
     local cleanText = helperPointsStripColors(text)
@@ -19017,16 +18963,6 @@ end
         end
         wait(500)
         HH_UI.restoreDuty()
-    end)
-
-    -- actualizare: comanda + verificare automata la pornire
-    sampRegisterChatCommand("hhupdate", function()
-        if HH_UI.upd.state == "available" then HH_UI.updInstall() else HH_UI.updCheck(false) end
-    end)
-    lua_thread.create(function()
-        wait(15000)
-        while WinState[0] do wait(500) end   -- nu verifica in timp ce meniul e deschis
-        HH_UI.updCheck(true)
     end)
 
     sampevents.onSendCommand = function(command)
@@ -19366,21 +19302,6 @@ end
         HH_UI.tick(WinState[0])
 
         HH_UI.dutyMoveTick()
-        local x = iniData.settings.hduty_x 
-        local y = iniData.settings.hduty_y 
-
-        if isHelperDuty or HH_UI.dutyMoveBuf[0] then
-            local textPrimaParte = "Helper Duty "
-            local textADouaParte = "(ON)"
-
-            renderFontDrawText(render_font, textPrimaParte, x, y, 0xFFFFB870)
-            local offset = renderGetFontDrawTextLength(render_font, textPrimaParte)
-
-            local pulse = (math.sin(os.clock() * 5) + 1) / 2
-            local g = math.floor(160 + pulse * 95) 
-            local pulseGreen = 0xFF000000 + g * 256  
-            renderFontDrawText(render_font, textADouaParte, x + offset, y, pulseGreen)
-        end
 
         -- nu comuta meniul cand scrii in bara de cautare / in setari
         if not sampIsChatInputActive() and not sampIsDialogActive() and not HH_UI.textInputActive() then
