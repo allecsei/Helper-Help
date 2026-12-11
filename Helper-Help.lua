@@ -9257,6 +9257,7 @@ HH_UI.upd = {
         return v or "1.8"
     end)(),
     urlVer  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/version.txt",
+    urlLua  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/Helper-Help.lua",
     state   = "idle",   -- idle / checking / latest / available / downloading / done / error
     latest  = nil,
     notes   = {},
@@ -9283,7 +9284,8 @@ end
 -- descarcare asincrona; cb(ok, cale)
 -- callback-ul de la downloadUrlToFile doar seteaza un semnal; fisierul se citeste
 -- dupa aceea, dintr-un lua_thread, cand descarcarea s-a terminat de tot.
-function HH_UI.updDownload(url, path, cb)
+function HH_UI.updDownload(url, path, cb, timeout)
+    timeout = timeout or 25
     local okMl, ml = pcall(require, "moonloader")
     local st = okMl and ml.download_status or {}
     local ENDDL = st.STATUS_ENDDOWNLOADDATA or 6
@@ -9300,7 +9302,7 @@ function HH_UI.updDownload(url, path, cb)
             return
         end
         local t = os.clock()
-        while not flag.done and os.clock() - t < 25 do wait(200) end
+        while not flag.done and os.clock() - t < timeout do wait(200) end
         wait(500)   -- lasa Windows sa termine de scris fisierul
         local f = io.open(path, "rb")
         local ok = flag.done and f ~= nil
@@ -9349,6 +9351,64 @@ function HH_UI.updCheck()
     end)
 end
 
+-- Descarca noul Helper-Help.lua, il verifica, face backup si inlocuieste scriptul curent, apoi il reincarca.
+function HH_UI.updInstall()
+    local u = HH_UI.upd
+    if u.state ~= "available" then return end
+    local okP, myPath = pcall(function() return thisScript().path end)
+    if not okP or not myPath then
+        u.state = "error"
+        u.msg = (iniData.settings.lang == 0) and "Nu gasesc calea scriptului." or "Cannot find the script path."
+        return
+    end
+    u.state, u.msg = "downloading", nil
+    HH_UI.updDownload(u.urlLua, HH_UI.updTmp("hh_update.lua"), function(ok, path)
+        local function fail(ro, en)
+            pcall(os.remove, path)
+            u.state = "available"
+            u.msg = (iniData.settings.lang == 0) and ro or en
+            HH_UI.updChat("{ff6060}" .. ro, "{ff6060}" .. en)
+        end
+        local data
+        if ok then
+            local f = io.open(path, "rb")
+            if f then data = f:read("*a"); f:close() end
+        end
+        if not data or #data < 50000 then
+            return fail("Descarcarea a esuat. Incearca din nou.", "Download failed. Try again.")
+        end
+        local newVer = data:match('script_version%(%s*["\']v?([%d%.]+)["\']%s*%)')
+        if not newVer then
+            return fail("Fisierul descarcat nu e valid.", "The downloaded file is not valid.")
+        end
+        -- GitHub poate servi inca fisierul vechi cateva minute dupa un push
+        if HH_UI.updNewer(u.latest, newVer) or not HH_UI.updNewer(newVer, u.cur) then
+            return fail("GitHub inca serveste versiunea veche (v" .. newVer .. "). Incearca in 5 minute.",
+                        "GitHub is still serving the old version (v" .. newVer .. "). Try again in 5 minutes.")
+        end
+        -- backup la versiunea curenta (Helper-Help.lua.bak, MoonLoader nu il incarca)
+        local cf = io.open(myPath, "rb")
+        if cf then
+            local old = cf:read("*a"); cf:close()
+            local bf = io.open(myPath .. ".bak", "wb")
+            if bf then bf:write(old); bf:close() end
+        end
+        local wf = io.open(myPath, "wb")
+        if not wf then
+            return fail("Nu pot scrie peste script (fisier blocat?).", "Cannot overwrite the script (file locked?).")
+        end
+        wf:write(data); wf:close()
+        pcall(os.remove, path)
+        u.state = "done"
+        HH_UI.updChat("Actualizat la {f54242}v" .. newVer .. "{ffffff}. Scriptul se reincarca...",
+                      "Updated to {f54242}v" .. newVer .. "{ffffff}. Reloading script...")
+        lua_thread.create(function()
+            wait(1000)
+            thisScript():reload()
+        end)
+    end, 90)
+end
+
 -- cardul din Setari -> General
 function HH_UI.updCard()
     local L = HH_SET.L
@@ -9373,8 +9433,13 @@ function HH_UI.updCard()
             checking    = L("Se verifica...", "Checking..."),
             latest      = L("Ai ultima versiune.", "You have the latest version."),
             available   = L("Exista o versiune noua!", "A new version is available!"),
+            downloading = L("Se descarca actualizarea...", "Downloading update..."),
+            done        = L("Actualizat! Scriptul se reincarca...", "Updated! Reloading script..."),
         })[u.state]
-        if u.state == "error" and u.msg then
+        if u.state == "available" and u.msg then
+            imgui.TextDisabled(stTxt)
+            imgui_real.TextColored(V4(1, 0.4, 0.4, 1), u.msg)
+        elseif u.state == "error" and u.msg then
             imgui_real.TextColored(V4(1, 0.4, 0.4, 1), u.msg)
         elseif stTxt then
             imgui.TextDisabled(stTxt)
@@ -9386,9 +9451,15 @@ function HH_UI.updCard()
         end
         imgui.Spacing()
 
-        local busy = u.state == "checking"
+        local busy = u.state == "checking" or u.state == "downloading" or u.state == "done"
         if HH_SET.pill(imgui.pre("search") .. L("Verifica actualizari", "Check for updates") .. "##upd_check", false, imgui.ImVec2(190, 0)) and not busy then
             HH_UI.updCheck()
+        end
+        if u.state == "available" then
+            imgui.SameLine()
+            if HH_SET.pill(imgui.pre("sync") .. L("Actualizeaza la v", "Update to v") .. tostring(u.latest) .. "##upd_install", true, imgui.ImVec2(210, 0)) then
+                HH_UI.updInstall()
+            end
         end
     HH_SET.endCard()
 end
