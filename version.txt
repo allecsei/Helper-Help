@@ -1,4 +1,4 @@
-2.0
-Job Clash: rotatie live, calendar si referinta (ca la Jobul Zilei), 16 joburi eligibile
-Comenzi noi: /anclash .clash, /anclashazi .clashazi, /annextclash .nextclash, .jobulclash
-Scoase sugestiile automate din chat (Jobul Zilei)
+2.1
+Job Clash si Jobul Zilei: Detectiv adaugat (17 joburi)
+Rotatiile si listele de joburi eligibile aranjate in ordinea din /jobs
+Referinta salvata se muta automat pe noua pozitie
