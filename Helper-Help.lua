@@ -1,7 +1,7 @@
-script_name("Helper Help v1.8")
+script_name("Helper Help v1.9")
 script_author("allecsei")
 script_description("Inspirat dupa Tupi & Madalin")
-script_version("1.8")
+script_version("1.9")
 
 local WANT_FONT = true  -- fa-solid-900.ttf in resource\fonts (false daca scriptul nu foloseste Font Awesome)
 local WANT_FA6  = true  -- fAwesome6.lua in lib (false daca scriptul nu il foloseste)
@@ -5162,23 +5162,7 @@ end
 -- =====================================================================
 local HH_SET = {
     tab = 1,
-    legacyThemes = {
-        { "Cyber Purple",   {0.55, 0.45, 0.95}, {0.06, 0.04, 0.10} },
-        { "Golden Amber",   {1.00, 0.75, 0.35}, {0.10, 0.08, 0.04} },
-        { "Glacial Blue",   {0.50, 0.85, 1.00}, {0.04, 0.07, 0.10} },
-        { "Ruby Velvet",    {1.00, 0.30, 0.40}, {0.12, 0.04, 0.06} },
-        { "Forest Emerald", {0.35, 0.80, 0.55}, {0.04, 0.08, 0.06} },
-        { "Toxic Lime",     {0.80, 1.00, 0.20}, {0.05, 0.06, 0.02} },
-        { "Mystic Orchid",  {1.00, 0.50, 0.95}, {0.08, 0.04, 0.08} },
-        { "Deep Sea Teal",  {0.30, 0.80, 0.80}, {0.02, 0.06, 0.06} },
-        { "Iron Grey",      {0.60, 0.60, 0.60}, {0.08, 0.08, 0.08} },
-        { "Magma",          {1.00, 0.50, 0.25}, {0.10, 0.04, 0.04} },
-        { "Cyberpunk Pink", {1.00, 0.35, 0.90}, {0.06, 0.04, 0.10} },
-        { "Neon Acid",      {0.60, 1.00, 0.40}, {0.04, 0.06, 0.04} },
-        { "Royal Gold",     {1.00, 0.75, 0.30}, {0.06, 0.05, 0.03} },
-        { "Void Space",     {0.50, 0.60, 1.00}, {0.02, 0.02, 0.06} },
-        { "Blood Moon",     {1.00, 0.35, 0.35}, {0.06, 0.02, 0.02} },
-    },
+
     styles = {
         { "Rounded (Modern)", "Rounded (Modern)" },
         { "Classic (Patrat)", "Classic (Square)" },
@@ -5232,7 +5216,53 @@ function HH_SET.endRow() imgui.PopItemWidth() end
 -- buton "pastila" (activ = culoarea de accent)
 function HH_SET.pill(label, active, size)
     local a = HH_UI and HH_UI.getAccent() or imgui.ImVec4(0.3, 0.8, 1, 1)
-    if active then
+    if active and HH_UI and HH_UI.getShades then
+        -- marimea reala a butonului (-1 = toata latimea, 0 = automat)
+        local st = imgui.GetStyle()
+        local avail = imgui.GetContentRegionAvail()
+        local vis = label:match("^(.-)##") or label
+        local tsz = imgui.CalcTextSize(vis)
+        local w = size and size.x or 0
+        local h = size and size.y or 0
+        if w < 0 then w = math.max(avail.x + w + 1, 1)
+        elseif w == 0 then w = tsz.x + st.FramePadding.x * 2 end
+        if h <= 0 then h = imgui.GetFrameHeight() end
+
+        -- culori opace: nuantele temei amestecate cu fundalul cardului
+        local c1, c2, c3 = HH_UI.getShades()
+        local bgc = st.Colors[imgui.Col.ChildBg]
+        local k = 0.42
+        local function blend(c)
+            return HH_DOC.u32(bgc.x + (c.x - bgc.x) * k, bgc.y + (c.y - bgc.y) * k, bgc.z + (c.z - bgc.z) * k, 1.0)
+        end
+        local L, M, R = blend(c1), blend(c2), blend(c3)
+        local V2 = imgui.ImVec2
+        local dl = imgui.GetWindowDrawList()
+        local pp = imgui.GetCursorScreenPos()
+        local x0, y0, x1, y1 = pp.x, pp.y, pp.x + w, pp.y + h
+        local rr = math.min(st.FrameRounding, h * 0.5, w * 0.25)
+        -- capete rotunjite in culorile de margine + gradient la mijloc (fara colturi drepte)
+        dl:AddRectFilled(V2(x0, y0), V2(x0 + rr * 2 + 1, y1), L, rr)
+        dl:AddRectFilled(V2(x1 - rr * 2 - 1, y0), V2(x1, y1), R, rr)
+        local mid = (x0 + x1) * 0.5
+        local ok = pcall(function()
+            dl:AddRectFilledMultiColor(V2(x0 + rr, y0), V2(mid, y1), L, M, M, L)
+            dl:AddRectFilledMultiColor(V2(mid, y0), V2(x1 - rr, y1), M, R, R, M)
+        end)
+        if not ok then dl:AddRectFilled(V2(x0, y0), V2(x1, y1), M, rr) end
+        -- contur fin in nuanta 2
+        dl:AddRect(V2(x0, y0), V2(x1, y1), HH_DOC.u32(c2.x, c2.y, c2.z, 0.55), rr, 15, 1.0)
+
+        imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(0, 0, 0, 0))
+        imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(1, 1, 1, 0.07))
+        imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(1, 1, 1, 0.14))
+        imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(1, 1, 1, 1))
+        imgui.PushStyleVarFloat(imgui.StyleVar.FrameBorderSize, 0)
+        local r = imgui.Button(label, V2(w, h))
+        imgui.PopStyleVar(1)
+        imgui.PopStyleColor(4)
+        return r
+    elseif active then
         imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(a.x * 0.75, a.y * 0.75, a.z * 0.75, 1.0))
         imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(a.x * 0.85, a.y * 0.85, a.z * 0.85, 1.0))
         imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(a.x, a.y, a.z, 1.0))
@@ -5257,7 +5287,17 @@ function HH_SET.progress(ratio, h, text, outline)
     local dl = imgui.GetWindowDrawList()
     dl:AddRectFilled(p, V2(p.x + w, p.y + h), HH_DOC.u32(0, 0, 0, 0.35), h * 0.5)
     if ratio > 0 then
-        dl:AddRectFilled(p, V2(p.x + math.max(w * math.min(ratio, 1), h), p.y + h), HH_DOC.u32(a.x, a.y, a.z, 0.90), h * 0.5)
+        local xe = p.x + math.max(w * math.min(ratio, 1), h)
+        local r = h * 0.5
+        if HH_UI and HH_UI.grad3 and xe - p.x > h + 2 then
+            -- umplere pe 3 nuante: c1 -> c2 -> c3
+            local c1, c2, c3 = HH_UI.getShades()
+            dl:AddRectFilled(p, V2(p.x + h, p.y + h), HH_DOC.u32(c1.x, c1.y, c1.z, 0.92), r)
+            dl:AddRectFilled(V2(xe - h, p.y), V2(xe, p.y + h), HH_DOC.u32(c3.x, c3.y, c3.z, 0.92), r)
+            HH_UI.grad3(dl, p.x + r, p.y, xe - r, p.y + h, 0.92, 0.92, 0.92)
+        else
+            dl:AddRectFilled(p, V2(xe, p.y + h), HH_DOC.u32(a.x, a.y, a.z, 0.90), r)
+        end
     end
     if text then
         local ts = imgui.CalcTextSize(text)
@@ -5526,25 +5566,58 @@ end
 -- ---------------------------------------------------------------------
 -- 4. TEME: grila de carduri cu previzualizare culoare
 -- ---------------------------------------------------------------------
-function HH_SET.themeTile(i, name, accent, bg, w)
-    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+function HH_SET.themeTile(i, t, w)
+    local V2 = imgui.ImVec2
+    local R = HHThemeLib.rgb
+    local c1, c2, c3 = R(t.accent), R(t.mid or t.accent), R(t.border or t.accent)
+    local bg, panel, txt = R(t.bg), R(t.panel), R(t.text)
+    local u = HH_DOC.u32
     local active = iniData.settings.theme == i
     local p = imgui.GetCursorScreenPos()
-    local h = 34
+    local h = 40
     local pressed = imgui.InvisibleButton("##theme_tile_" .. i, V2(w, h))
     local hovered = imgui.IsItemHovered(0)
     local dl = imgui.GetWindowDrawList()
-    local function U(r, g, b, a) return imgui.GetColorU32Vec4(V4(r, g, b, a)) end
     local rnd = math.max(imgui.GetStyle().FrameRounding, 4)
-    dl:AddRectFilled(p, V2(p.x + w, p.y + h), U(bg[1], bg[2], bg[3], 1.0), rnd)
-    dl:AddRect(p, V2(p.x + w, p.y + h), U(accent[1], accent[2], accent[3], active and 1.0 or (hovered and 0.7 or 0.30)), rnd, 15, active and 2.0 or 1.0)
-    -- bulina de culoare
-    dl:AddCircleFilled(V2(p.x + 17, p.y + h * 0.5), 7, U(accent[1], accent[2], accent[3], 1.0), 16)
+    local x0, y0, x1, y1 = p.x, p.y, p.x + w, p.y + h
+    -- fundal opac pe 3 nuante (culorile temei amestecate cu fundalul ei),
+    -- capete rotunjite + gradient la mijloc -> fara benzi/colturi vizibile
+    local k = active and 0.20 or (hovered and 0.15 or 0.09)
+    local function bl(c) return u(bg[1] + (c[1] - bg[1]) * k, bg[2] + (c[2] - bg[2]) * k, bg[3] + (c[3] - bg[3]) * k, 1.0) end
+    local Lc, Mc, Rc = bl(c1), bl(c2), bl(c3)
+    rnd = math.min(rnd, h * 0.5)
+    dl:AddRectFilled(V2(x0, y0), V2(x0 + rnd * 2 + 1, y1), Lc, rnd)
+    dl:AddRectFilled(V2(x1 - rnd * 2 - 1, y0), V2(x1, y1), Rc, rnd)
+    local mid = (x0 + x1) * 0.5
+    local okG = pcall(function()
+        dl:AddRectFilledMultiColor(V2(x0 + rnd, y0), V2(mid, y1), Lc, Mc, Mc, Lc)
+        dl:AddRectFilledMultiColor(V2(mid, y0), V2(x1 - rnd, y1), Mc, Rc, Rc, Mc)
+    end)
+    if not okG then dl:AddRectFilled(V2(x0, y0), V2(x1, y1), Mc, rnd) end
+    -- banda de previzualizare a gradientului (jos)
+    local bx0, bx1, by0, by1 = x0 + math.max(10, rnd), x1 - math.max(10, rnd), y1 - 6, y1 - 4
+    local bm = (bx0 + bx1) * 0.5
+    pcall(function()
+        dl:AddRectFilledMultiColor(V2(bx0, by0), V2(bm, by1),
+            u(c1[1], c1[2], c1[3], 1), u(c2[1], c2[2], c2[3], 1), u(c2[1], c2[2], c2[3], 1), u(c1[1], c1[2], c1[3], 1))
+        dl:AddRectFilledMultiColor(V2(bm, by0), V2(bx1, by1),
+            u(c2[1], c2[2], c2[3], 1), u(c3[1], c3[2], c3[3], 1), u(c3[1], c3[2], c3[3], 1), u(c2[1], c2[2], c2[3], 1))
+    end)
+    -- contur
+    local bc = active and c2 or c1
+    dl:AddRect(V2(x0, y0), V2(x1, y1), u(bc[1], bc[2], bc[3], active and 1.0 or (hovered and 0.65 or 0.22)), rnd, 15, active and 2.0 or 1.0)
+    -- 3 buline suprapuse (nuanta 1, 2, 3)
+    local cy = y0 + (h - 6) * 0.5
+    dl:AddCircleFilled(V2(x0 + 30, cy), 6, u(c3[1], c3[2], c3[3], 1.0), 16)
+    dl:AddCircleFilled(V2(x0 + 22, cy), 6, u(c2[1], c2[2], c2[3], 1.0), 16)
+    dl:AddCircleFilled(V2(x0 + 14, cy), 6, u(c1[1], c1[2], c1[3], 1.0), 16)
+    dl:AddCircle(V2(x0 + 14, cy), 6, u(bg[1], bg[2], bg[3], 0.9), 16, 1.5)
+    dl:AddCircle(V2(x0 + 22, cy), 6, u(bg[1], bg[2], bg[3], 0.9), 16, 1.5)
     local fs = imgui.GetFontSize()
-    dl:AddText(V2(p.x + 32, p.y + (h - fs) * 0.5), U(0.95, 0.95, 0.95, 1.0), name)
+    dl:AddText(V2(x0 + 44, cy - fs * 0.5), u(txt[1], txt[2], txt[3], active and 1.0 or 0.88), t.name)
     if active then
         local ck = imgui.ico("check")
-        if ck ~= "" then dl:AddText(V2(p.x + w - fs - 8, p.y + (h - fs) * 0.5), U(accent[1], accent[2], accent[3], 1.0), ck) end
+        if ck ~= "" then dl:AddText(V2(x1 - fs - 8, cy - fs * 0.5), u(c2[1], c2[2], c2[3], 1.0), ck) end
     end
     if pressed then
         iniData.settings.theme = i
@@ -5561,19 +5634,17 @@ function HH_SET.themes()
         local sp = imgui.GetStyle().ItemSpacing.x
         local w = math.floor((imgui.GetContentRegionAvail().x - sp * (cols - 1)) / cols)
         local n = 0
-        local function tile(i, name, acc, bg)
-            if n % cols ~= 0 then imgui.SameLine() end
-            HH_SET.themeTile(i, name, acc, bg, w)
-            n = n + 1
-        end
-        imgui.TextDisabled(L("Clasice", "Classic"))
-        for i, t in ipairs(HH_SET.legacyThemes) do tile(i, t[1], t[2], t[3]) end
-        imgui.Spacing()
-        imgui.TextDisabled(L("Palete noi", "New palettes"))
-        n = 0
-        for j, t in ipairs(HHThemeLib.list) do
-            local acc, bg = HHThemeLib.rgb(t.accent), HHThemeLib.rgb(t.bg)
-            tile(#HH_SET.legacyThemes + j, t.name, acc, bg)
+        for gi, g in ipairs(HHThemeLib.groups) do
+            if gi > 1 then imgui.Spacing() end
+            imgui.TextDisabled(L(g[1], g[2]))
+            n = 0
+            for i, t in ipairs(HHThemeLib.list) do
+                if t.group == gi then
+                    if n % cols ~= 0 then imgui.SameLine() end
+                    HH_SET.themeTile(i, t, w)
+                    n = n + 1
+                end
+            end
         end
     HH_SET.endCard()
 end
@@ -5700,32 +5771,63 @@ end
 
 -- [ BIBLIOTECA DE TEME ] --
 HHThemeLib = {}
+-- =====================================================================
+-- [ TEME ] 36 teme noi, fiecare cu un gradient de 3 nuante.
+--   bg     = fundalul ferestrei        panel = carduri / child-uri
+--   frame  = input-uri, slidere
+--   accent = nuanta 1 (principala)     mid   = nuanta 2 (hover, bife, tab-uri)
+--   border = nuanta 3 (activ, linii, grafice)
+--   text   = textul principal
+-- Toate cele 3 nuante sunt folosite in UI (butoane, tab-uri, linii gradient).
+-- =====================================================================
 HHThemeLib.list = {
-    {name = "Neon Nights",      bg = 0x0A0612, panel = 0x130B22, frame = 0x1E1233, accent = 0x18E0F0, border = 0x9B5CFF, text = 0xEAF6FF},
-    {name = "Honey Espresso",   bg = 0x140E08, panel = 0x1E150C, frame = 0x2E2214, accent = 0xF2B134, border = 0x8A5A2B, text = 0xFFF3D6},
-    {name = "Arctic Frost",     bg = 0x07131F, panel = 0x0D1E2E, frame = 0x16304A, accent = 0x7FD6FF, border = 0xDDF4FF, text = 0xF0FAFF},
-    {name = "Crimson Noir",     bg = 0x0C0708, panel = 0x160C0E, frame = 0x24141A, accent = 0xD61F3C, border = 0xC9A24B, text = 0xFBE9E9},
-    {name = "Jade Dragon",      bg = 0x06130F, panel = 0x0B1F18, frame = 0x133226, accent = 0x1FD18A, border = 0xD4AF37, text = 0xE6FFF4},
-    {name = "Acid Violet",      bg = 0x0E0A14, panel = 0x181022, frame = 0x2A1B3D, accent = 0xC6FF00, border = 0x8E44FF, text = 0xF4F0FF},
-    {name = "Lavender Dream",   bg = 0x14111F, panel = 0x1C1830, frame = 0x2A2545, accent = 0xB79CFF, border = 0xE8B4FF, text = 0xF1ECFF},
-    {name = "Ocean Abyss",      bg = 0x03101A, panel = 0x07192A, frame = 0x0D2A44, accent = 0x2AA6B8, border = 0x1E5F8C, text = 0xDFF7FA},
-    {name = "Graphite Steel",   bg = 0x101214, panel = 0x181B1F, frame = 0x252A31, accent = 0x8E9AAF, border = 0x5C6675, text = 0xE8ECF2},
-    {name = "Volcano",          bg = 0x140805, panel = 0x1F0E08, frame = 0x33170C, accent = 0xFF5A1F, border = 0xFFB000, text = 0xFFE9D6},
-    {name = "Cherry Blossom",   bg = 0x1A0E14, panel = 0x25141D, frame = 0x36202B, accent = 0xFF8FB8, border = 0xFFC2D9, text = 0xFFEFF5},
-    {name = "Toxic Waste",      bg = 0x0A1006, panel = 0x121C0B, frame = 0x1F3012, accent = 0x7CFC00, border = 0xB6FF3B, text = 0xEAFFD6},
-    {name = "Royal Sapphire",   bg = 0x070B1F, panel = 0x0D142E, frame = 0x172247, accent = 0x3D6BFF, border = 0xF2C14E, text = 0xEAF0FF},
-    {name = "Deep Space",       bg = 0x05050F, panel = 0x0B0B1E, frame = 0x151534, accent = 0x7B61FF, border = 0x00D4FF, text = 0xE8E8FF},
-    {name = "Blood Moon",       bg = 0x100405, panel = 0x1A0708, frame = 0x2E0F11, accent = 0xE02B2B, border = 0xFF7A59, text = 0xFFE1DE},
-    {name = "Sunset Coral",     bg = 0x0D171F, panel = 0x14212B, frame = 0x1F303D, accent = 0xF26B4F, border = 0xF28060, text = 0xFFF0DC},
-    {name = "Mint Chocolate",   bg = 0x140D0A, panel = 0x1E1410, frame = 0x30221B, accent = 0x5FE3B2, border = 0x8B5E3C, text = 0xE8FFF5},
-    {name = "Solar Flare",      bg = 0x110C02, panel = 0x1B1405, frame = 0x2D2108, accent = 0xFFD400, border = 0xFF6A00, text = 0xFFF8D6},
-    {name = "Slate Rose",       bg = 0x14181F, panel = 0x1C222B, frame = 0x2A323E, accent = 0xE8A0B4, border = 0xB87A8C, text = 0xF3E8EC},
-    {name = "Midnight Gold",    bg = 0x050505, panel = 0x0E0E0E, frame = 0x1A1A1A, accent = 0xD4AF37, border = 0xF0D060, text = 0xF5ECCB},
-    {name = "Cotton Candy",     bg = 0x17121F, panel = 0x211A2E, frame = 0x30264A, accent = 0x7FDBFF, border = 0xFF9ECF, text = 0xFFF4FB},
-    {name = "Desert Sand",      bg = 0x17120B, panel = 0x211A10, frame = 0x33291A, accent = 0xE07A4F, border = 0xD9B77E, text = 0xF6E7D3},
-    {name = "Monochrome Ink",   bg = 0x0A0A0A, panel = 0x131313, frame = 0x222222, accent = 0x8C8C8C, border = 0xE6E6E6, text = 0xFFFFFF},
-    {name = "Plum Wine",        bg = 0x120610, panel = 0x1D0B1A, frame = 0x321430, accent = 0xB5179E, border = 0xE0A458, text = 0xF8E6F4},
+    -- ---------- Aurora (1-9) ----------
+    {name = "Aurora Borealis",   group = 1, bg = 0x0A1315, panel = 0x142326, frame = 0x262A37, accent = 0x34E5A1, mid = 0x22B8CF, border = 0x8B5CF6, text = 0xE6FFF6},
+    {name = "Polar Night",       group = 1, bg = 0x0B0E1B, panel = 0x191C2E, frame = 0x2A283D, accent = 0x60A5FA, mid = 0x818CF8, border = 0xC084FC, text = 0xEEF0FF},
+    {name = "Lagoon Drift",      group = 1, bg = 0x08151A, panel = 0x13272A, frame = 0x2D3634, accent = 0x67E8F9, mid = 0x2DD4BF, border = 0xFDE68A, text = 0xECFEFF},
+    {name = "Nebula",            group = 1, bg = 0x0D0A1A, panel = 0x1D162D, frame = 0x302134, accent = 0x6366F1, mid = 0xA855F7, border = 0xEC4899, text = 0xF3EEFF},
+    {name = "Midnight Tide",     group = 1, bg = 0x070F1C, panel = 0x101F2D, frame = 0x1B2E34, accent = 0x3B82F6, mid = 0x06B6D4, border = 0x10B981, text = 0xE3F0FF},
+    {name = "Ice Prism",         group = 1, bg = 0x0F141A, panel = 0x1E272C, frame = 0x31363C, accent = 0xBAE6FD, mid = 0x99F6E4, border = 0xE0F2FE, text = 0xF5FAFF},
+    {name = "Northern Pine",     group = 1, bg = 0x0A140F, panel = 0x13241F, frame = 0x2C3633, accent = 0x22C55E, mid = 0x14B8A6, border = 0xE0F2FE, text = 0xECFDF3},
+    {name = "Steel Horizon",     group = 1, bg = 0x0F1216, panel = 0x1B2129, frame = 0x273438, accent = 0x94A3B8, mid = 0x60A5FA, border = 0x67E8F9, text = 0xEEF2F7},
+    {name = "Blue Hour",         group = 1, bg = 0x0E1020, panel = 0x182132, frame = 0x322D3E, accent = 0x818CF8, mid = 0x38BDF8, border = 0xF9A8D4, text = 0xF0F3FF},
+    -- ---------- Neon (10-18) ----------
+    {name = "Synthwave",         group = 2, bg = 0x0E0716, panel = 0x1F152A, frame = 0x1F2C32, accent = 0xFF71CE, mid = 0xB967FF, border = 0x05FFA1, text = 0xFDF0FF},
+    {name = "Hyperdrive",        group = 2, bg = 0x05071A, panel = 0x11142D, frame = 0x27193C, accent = 0x00E5FF, mid = 0x3D5AFE, border = 0xD500F9, text = 0xE8FBFF},
+    {name = "Laser Lime",        group = 2, bg = 0x0A0F07, panel = 0x132215, frame = 0x1B2E28, accent = 0xC6FF00, mid = 0x00E676, border = 0x00B8D4, text = 0xF4FFE0},
+    {name = "Electric Mango",    group = 2, bg = 0x140B05, panel = 0x28180E, frame = 0x371E1C, accent = 0xFFD600, mid = 0xFF6D00, border = 0xFF1744, text = 0xFFF8E1},
+    {name = "Plasma",            group = 2, bg = 0x13060E, panel = 0x260F1A, frame = 0x341932, accent = 0xFF1744, mid = 0xF50057, border = 0xD500F9, text = 0xFFEAF4},
+    {name = "Blacklight",        group = 2, bg = 0x0B0614, panel = 0x1D0F27, frame = 0x262B25, accent = 0x651FFF, mid = 0xD500F9, border = 0x76FF03, text = 0xF3ECFF},
+    {name = "Neon Tokyo",        group = 2, bg = 0x100A0E, panel = 0x24151A, frame = 0x212C2F, accent = 0xFF6B35, mid = 0xFF2E63, border = 0x08D9D6, text = 0xFFF5F8},
+    {name = "Ultramarine Pulse", group = 2, bg = 0x060B18, panel = 0x0F1E25, frame = 0x2B2E27, accent = 0x2979FF, mid = 0x00E676, border = 0xFFEA00, text = 0xEAF2FF},
+    {name = "Hot Mint",          group = 2, bg = 0x07120F, panel = 0x1B1C1D, frame = 0x2C3325, accent = 0x1DE9B6, mid = 0xFF4081, border = 0xFFD740, text = 0xE9FFF9},
+    -- ---------- Warm (19-27) ----------
+    {name = "Golden Hour",       group = 3, bg = 0x15100A, panel = 0x281F13, frame = 0x36271C, accent = 0xFCD34D, mid = 0xF59E0B, border = 0xEA580C, text = 0xFFF7E0},
+    {name = "Peach Sunset",      group = 3, bg = 0x160E12, panel = 0x291B20, frame = 0x332935, accent = 0xFDBA74, mid = 0xFB7185, border = 0xA78BFA, text = 0xFFF1EC},
+    {name = "Ember",             group = 3, bg = 0x160A08, panel = 0x291514, frame = 0x341D21, accent = 0xF97316, mid = 0xEF4444, border = 0xBE185D, text = 0xFFEDE5},
+    {name = "Copper Forge",      group = 3, bg = 0x15100B, panel = 0x281E16, frame = 0x33271D, accent = 0xFDBA74, mid = 0xEA8A4F, border = 0xB45309, text = 0xFBEFE3},
+    {name = "Desert Bloom",      group = 3, bg = 0x14100C, panel = 0x271D17, frame = 0x272C27, accent = 0xF4A261, mid = 0xE76F51, border = 0x2A9D8F, text = 0xFAF0E6},
+    {name = "Cherry Cola",       group = 3, bg = 0x150A0D, panel = 0x281519, frame = 0x311D23, accent = 0xFDA4AF, mid = 0xF43F5E, border = 0x9F1239, text = 0xFFEEF0},
+    {name = "Saffron Olive",     group = 3, bg = 0x11120A, panel = 0x202515, frame = 0x292F1C, accent = 0xFDE047, mid = 0xA3E635, border = 0x65A30D, text = 0xFBFDE8},
+    {name = "Amber Noir",        group = 3, bg = 0x0C0B0A, panel = 0x1C1B19, frame = 0x2F2D2C, accent = 0xF59E0B, mid = 0xA8A29E, border = 0xE7E5E4, text = 0xF7F3EC},
+    {name = "Mulled Wine",       group = 3, bg = 0x140A12, panel = 0x231422, frame = 0x37272F, accent = 0xE879A6, mid = 0xA21CAF, border = 0xFCA5A5, text = 0xFCEFF6},
+    -- ---------- Minimal (28-36) ----------
+    {name = "Graphite",          group = 4, bg = 0x0E0F11, panel = 0x1D1E21, frame = 0x27282B, accent = 0xE5E7EB, mid = 0x9CA3AF, border = 0x6B7280, text = 0xF9FAFB},
+    {name = "Obsidian Blue",     group = 4, bg = 0x0D1117, panel = 0x1C222A, frame = 0x232B39, accent = 0xCBD5E1, mid = 0x93C5FD, border = 0x3B82F6, text = 0xE6EDF3},
+    {name = "Nordic",            group = 4, bg = 0x1B1F27, panel = 0x282E36, frame = 0x363C3F, accent = 0x88C0D0, mid = 0x81A1C1, border = 0xA3BE8C, text = 0xECEFF4},
+    {name = "Rose Pine",         group = 4, bg = 0x191724, panel = 0x2A2635, frame = 0x343641, accent = 0xEBBCBA, mid = 0xC4A7E7, border = 0x9CCFD8, text = 0xE0DEF4},
+    {name = "Mocha Cream",       group = 4, bg = 0x1A1A26, panel = 0x2D2B35, frame = 0x3C363E, accent = 0xF5E0DC, mid = 0xF2CDCD, border = 0xFAB387, text = 0xE4E8F7},
+    {name = "Sage Matte",        group = 4, bg = 0x121512, panel = 0x202522, frame = 0x33342F, accent = 0xA7C4A0, mid = 0x8FB9A8, border = 0xD9C9A3, text = 0xEEF3EC},
+    {name = "Dusty Lilac",       group = 4, bg = 0x14121B, panel = 0x26222E, frame = 0x36323B, accent = 0xC4B5FD, mid = 0xD8B4FE, border = 0xFBCFE8, text = 0xF7F2FF},
+    {name = "Paper Ink",         group = 4, bg = 0x13110E, panel = 0x24211D, frame = 0x2E2A27, accent = 0xE8DCC4, mid = 0xC9B79C, border = 0x8C7B65, text = 0xF5EFE4},
+    {name = "Carbon Red",        group = 4, bg = 0x0A0A0A, panel = 0x1A1A1A, frame = 0x2D2121, accent = 0xF5F5F5, mid = 0xA3A3A3, border = 0xEF4444, text = 0xFAFAFA},
 }
+HHThemeLib.groups = { {"Aurora", "Aurora"}, {"Neon", "Neon"}, {"Calde", "Warm"}, {"Minimal", "Minimal"} }
+
+-- tema dupa ID (ID gresit / vechi -> prima tema)
+HHThemeLib.get = function(id)
+    return HHThemeLib.list[tonumber(id) or 1] or HHThemeLib.list[1]
+end
 HHThemeLib.rgb = function(c)
     return {math.floor(c / 65536) % 256 / 255, math.floor(c / 256) % 256 / 255, c % 256 / 255}
 end
@@ -5742,38 +5844,83 @@ HHThemeLib.set = function(colors, name, c, a)
     local idx = imgui.Col[name]
     if idx ~= nil then colors[idx] = imgui.ImVec4(c[1], c[2], c[3], a or 1.0) end
 end
+-- aplica TOATE culorile ImGui dintr-o tema (suprafete in 3 trepte, butoane
+-- nuantate discret, accent doar pe elementele active)
 HHThemeLib.apply = function(colors, t, alpha)
     local L = HHThemeLib
     local bg, panel, frame = L.rgb(t.bg), L.rgb(t.panel), L.rgb(t.frame)
-    local accent, border, text = L.rgb(t.accent), L.rgb(t.border or t.accent), L.rgb(t.text)
-    local btn = L.cap(L.mix(panel, accent, 0.50), 0.40)
-    local btnH = L.cap(L.mix(panel, accent, 0.72), 0.50)
-    local btnA = L.cap(accent, 0.58)
-    local hdr = L.cap(L.mix(panel, accent, 0.45), 0.38)
-    local hdrH = L.cap(L.mix(panel, accent, 0.65), 0.48)
+    local c1 = L.rgb(t.accent)
+    local c2 = L.rgb(t.mid or t.accent)
+    local c3 = L.rgb(t.border or t.mid or t.accent)
+    local text = L.rgb(t.text)
+    -- variante lizibile cu text deschis
+    local a1 = L.cap(c1, 0.55)
+    local a2 = L.cap(c2, 0.55)
+    local a3 = L.cap(c3, 0.55)
+    local btn  = L.cap(L.mix(panel, c1, 0.30), 0.34)
+    local btnH = L.cap(L.mix(panel, c2, 0.50), 0.46)
+    local hdr  = L.cap(L.mix(panel, L.mix(c1, c2, 0.5), 0.22), 0.28)
+    local hdrH = L.cap(L.mix(panel, c2, 0.40), 0.40)
+    local line = L.mix(panel, L.mix(c2, c3, 0.5), 0.40)
 
+    -- suprafete (usor nuantate spre gradient)
     L.set(colors, "WindowBg", bg, alpha)
     L.set(colors, "ChildBg", panel, 1.0)
-    L.set(colors, "PopupBg", bg, 0.98)
-    L.set(colors, "Border", border, 0.50)
-    L.set(colors, "Separator", border, 0.45)
-    L.set(colors, "FrameBg", frame, 1.0)
-    L.set(colors, "FrameBgHovered", L.cap(L.mix(frame, accent, 0.25), 0.45), 1.0)
-    L.set(colors, "FrameBgActive", L.cap(L.mix(frame, accent, 0.45), 0.50), 1.0)
-    L.set(colors, "Button", btn, 0.85)
-    L.set(colors, "ButtonHovered", btnH, 0.95)
-    L.set(colors, "ButtonActive", btnA, 1.0)
-    L.set(colors, "Header", hdr, 0.80)
-    L.set(colors, "HeaderHovered", hdrH, 0.90)
-    L.set(colors, "HeaderActive", btnA, 1.0)
-    L.set(colors, "CheckMark", accent, 1.0)
-    L.set(colors, "SliderGrab", L.cap(accent, 0.62), 1.0)
-    L.set(colors, "SliderGrabActive", accent, 1.0)
-    L.set(colors, "ScrollbarBg", bg, 0.60)
-    L.set(colors, "ScrollbarGrab", btn, 1.0)
-    L.set(colors, "ScrollbarGrabHovered", btnH, 1.0)
-    L.set(colors, "ScrollbarGrabActive", btnA, 1.0)
+    L.set(colors, "PopupBg", L.mix(L.mix(bg, panel, 0.6), c3, 0.04), 0.98)
+    L.set(colors, "MenuBarBg", panel, 1.0)
+    L.set(colors, "TitleBg", panel, 1.0)
+    L.set(colors, "TitleBgActive", L.mix(panel, c1, 0.10), 1.0)
+    L.set(colors, "TitleBgCollapsed", bg, 0.85)
+    L.set(colors, "ModalWindowDimBg", bg, 0.60)
+    -- text
     L.set(colors, "Text", text, 1.0)
+    L.set(colors, "TextDisabled", L.mix(L.mix(text, panel, 0.45), c2, 0.10), 1.0)
+    L.set(colors, "TextSelectedBg", c2, 0.35)
+    -- margini / separatoare
+    L.set(colors, "Border", line, 0.55)
+    L.set(colors, "BorderShadow", bg, 0.0)
+    L.set(colors, "Separator", line, 0.50)
+    L.set(colors, "SeparatorHovered", c2, 0.75)
+    L.set(colors, "SeparatorActive", c3, 1.0)
+    -- input-uri: hover = nuanta 2, activ = nuanta 3
+    L.set(colors, "FrameBg", frame, 1.0)
+    L.set(colors, "FrameBgHovered", L.mix(frame, c2, 0.16), 1.0)
+    L.set(colors, "FrameBgActive", L.mix(frame, c3, 0.26), 1.0)
+    -- butoane: normal = nuanta 1, hover = nuanta 2, apasat = nuanta 3
+    L.set(colors, "Button", btn, 0.90)
+    L.set(colors, "ButtonHovered", btnH, 1.0)
+    L.set(colors, "ButtonActive", a3, 1.0)
+    -- header-e (CollapsingHeader, Selectable)
+    L.set(colors, "Header", hdr, 0.85)
+    L.set(colors, "HeaderHovered", hdrH, 0.95)
+    L.set(colors, "HeaderActive", a1, 1.0)
+    -- tab-uri
+    L.set(colors, "Tab", hdr, 0.80)
+    L.set(colors, "TabHovered", hdrH, 1.0)
+    L.set(colors, "TabActive", L.cap(L.mix(c1, c2, 0.35), 0.55), 1.0)
+    L.set(colors, "TabUnfocused", hdr, 0.55)
+    L.set(colors, "TabUnfocusedActive", hdrH, 0.85)
+    -- controale
+    L.set(colors, "CheckMark", c2, 1.0)
+    L.set(colors, "SliderGrab", L.mix(c1, panel, 0.12), 1.0)
+    L.set(colors, "SliderGrabActive", c3, 1.0)
+    L.set(colors, "ResizeGrip", c1, 0.20)
+    L.set(colors, "ResizeGripHovered", c2, 0.55)
+    L.set(colors, "ResizeGripActive", c3, 0.85)
+    -- scroll
+    L.set(colors, "ScrollbarBg", bg, 0.0)
+    L.set(colors, "ScrollbarGrab", L.mix(frame, c1, 0.30), 0.90)
+    L.set(colors, "ScrollbarGrabHovered", L.mix(frame, c2, 0.50), 1.0)
+    L.set(colors, "ScrollbarGrabActive", c3, 1.0)
+    -- grafice / navigare
+    L.set(colors, "PlotLines", c1, 1.0)
+    L.set(colors, "PlotLinesHovered", c3, 1.0)
+    L.set(colors, "PlotHistogram", c2, 1.0)
+    L.set(colors, "PlotHistogramHovered", c3, 1.0)
+    L.set(colors, "DragDropTarget", c3, 0.90)
+    L.set(colors, "NavHighlight", c2, 1.0)
+    L.set(colors, "NavWindowingHighlight", c1, 0.70)
+    L.set(colors, "NavWindowingDimBg", bg, 0.50)
 end
 
 local applyTheme, applyStyle
@@ -6099,62 +6246,46 @@ end
 
 -- ---------- culori suplimentare pentru toate temele ----------
 function HH_UI.finishTheme(themeId)
-    local style = imgui_real.GetStyle()
-    local c = style.Colors
-    local Col = imgui_real.Col
-    local V4 = imgui_real.ImVec4
-    local function get(n) local v = c[Col[n]]; return v.x, v.y, v.z, v.w end
-    local function set(n, r, g, b, a) if Col[n] ~= nil then c[Col[n]] = V4(r, g, b, a) end end
+    local t = HHThemeLib.get(themeId)
+    local c1 = HHThemeLib.rgb(t.accent)
+    local c2 = HHThemeLib.rgb(t.mid or t.accent)
+    local c3 = HHThemeLib.rgb(t.border or t.mid or t.accent)
+    HH_UI.accent  = imgui_real.ImVec4(c1[1], c1[2], c1[3], 1.0)
+    HH_UI.accent2 = imgui_real.ImVec4(c2[1], c2[2], c2[3], 1.0)
+    HH_UI.accent3 = imgui_real.ImVec4(c3[1], c3[2], c3[3], 1.0)
+end
 
-    local ar, ag, ab
-    if themeId > 15 and HHThemeLib and HHThemeLib.list then
-        local t = HHThemeLib.list[themeId - 15] or HHThemeLib.list[1]
-        local rgb = HHThemeLib.rgb(t.accent)
-        ar, ag, ab = rgb[1], rgb[2], rgb[3]
-    else
-        ar, ag, ab = get("ButtonActive")
-    end
-    HH_UI.accent = V4(ar, ag, ab, 1.0)
+-- cele 3 nuante ale temei curente (fallback: accentul)
+function HH_UI.getShades()
+    local a = HH_UI.getAccent()
+    return a, HH_UI.accent2 or a, HH_UI.accent3 or HH_UI.accent2 or a
+end
 
-    local tr, tg, tb = get("Text")
-    local wr, wg, wb, wa = get("WindowBg")
-    local cr, cg, cb = get("ChildBg")
-    local br, bg, bb = get("Border")
+-- dreptunghi cu gradient orizontal pe 3 nuante: c1 -> c2 -> c3
+-- aL / aM / aR = opacitatea in stanga / mijloc / dreapta
+function HH_UI.grad3(dl, x0, y0, x1, y1, aL, aM, aR)
+    local c1, c2, c3 = HH_UI.getShades()
+    aM = aM or aL; aR = aR or aM
+    local V2 = imgui_real.ImVec2
+    local mid = (x0 + x1) * 0.5
+    local L = HH_UI.u32(c1.x, c1.y, c1.z, aL)
+    local M = HH_UI.u32(c2.x, c2.y, c2.z, aM)
+    local R = HH_UI.u32(c3.x, c3.y, c3.z, aR)
+    local ok = pcall(function()
+        dl:AddRectFilledMultiColor(V2(x0, y0), V2(mid, y1), L, M, M, L)
+        dl:AddRectFilledMultiColor(V2(mid, y0), V2(x1, y1), M, R, R, M)
+    end)
+    if not ok then dl:AddRectFilled(V2(x0, y0), V2(x1, y1), M) end
+end
 
-    set("TextDisabled", tr * 0.6, tg * 0.6, tb * 0.6, 1.0)
-    set("TextSelectedBg", ar, ag, ab, 0.35)
-    set("ResizeGrip", ar, ag, ab, 0.20)
-    set("ResizeGripHovered", ar, ag, ab, 0.55)
-    set("ResizeGripActive", ar, ag, ab, 0.85)
-    set("NavHighlight", ar, ag, ab, 1.0)
-    set("TitleBg", cr, cg, cb, 1.0)
-    set("TitleBgActive", cr, cg, cb, 1.0)
-    set("SeparatorHovered", ar, ag, ab, 0.70)
-    set("SeparatorActive", ar, ag, ab, 1.0)
-
-    do -- tab-uri (folosite la ClanTabs)
-        local hr, hg, hb = get("Header")
-        local hhr, hhg, hhb = get("HeaderHovered")
-        set("Tab", hr, hg, hb, 0.75)
-        set("TabHovered", hhr, hhg, hhb, 0.95)
-        set("TabActive", ar * 0.75, ag * 0.75, ab * 0.75, 1.0)
-        set("TabUnfocused", hr, hg, hb, 0.55)
-        set("TabUnfocusedActive", hr, hg, hb, 0.85)
-    end
-
-    if themeId <= 15 then -- temele vechi nu setau aceste culori
-        local btr, btg, btb = get("Button")
-        local bhr, bhg, bhb = get("ButtonHovered")
-        set("CheckMark", ar, ag, ab, 1.0)
-        set("SliderGrab", ar * 0.85, ag * 0.85, ab * 0.85, 1.0)
-        set("SliderGrabActive", ar, ag, ab, 1.0)
-        set("ScrollbarBg", wr, wg, wb, 0.35)
-        set("ScrollbarGrab", btr, btg, btb, 0.90)
-        set("ScrollbarGrabHovered", bhr, bhg, bhb, 1.0)
-        set("ScrollbarGrabActive", ar, ag, ab, 1.0)
-        set("Separator", br, bg, bb, 0.45)
-        set("PopupBg", wr, wg, wb, 0.98)
-    end
+-- bara verticala cu gradient: c1 (sus) -> c3 (jos)
+function HH_UI.gradV(dl, x0, y0, x1, y1, alpha)
+    local c1, c2, c3 = HH_UI.getShades()
+    local V2 = imgui_real.ImVec2
+    local T = HH_UI.u32(c1.x, c1.y, c1.z, alpha or 1)
+    local B = HH_UI.u32(c3.x, c3.y, c3.z, alpha or 1)
+    local ok = pcall(function() dl:AddRectFilledMultiColor(V2(x0, y0), V2(x1, y1), T, T, B, B) end)
+    if not ok then dl:AddRectFilled(V2(x0, y0), V2(x1, y1), T, 2) end
 end
 
 -- ---------- spatieri moderne, aplicate peste presetari ----------
@@ -6196,7 +6327,8 @@ function imgui.hhNavItem(id, icon, label, active, h)
         dl:AddRectFilled(V2(x0, y0), V2(x1, y1), HH_UI.u32(a.x, a.y, a.z, 0.08 + 0.20 * st), rnd)
     end
     if active then
-        dl:AddRectFilled(V2(x0, y0 + 7), V2(x0 + 3, y1 - 7), HH_UI.u32(a.x, a.y, a.z, 1.0), 2)
+        HH_UI.grad3(dl, x0, y0, x1, y1, 0.16, 0.08, 0.0)
+        HH_UI.gradV(dl, x0, y0 + 7, x0 + 3, y1 - 7, 1.0)
     end
 
     local t = imgui_real.GetStyle().Colors[imgui_real.Col.Text]
@@ -7105,16 +7237,23 @@ function HH_UI.v3Header(title, isRO)
 
     local x0, y0 = wp.x + pad.x, wp.y + pad.y
     local x1, y1 = wp.x + ww - pad.x, y0 + H
-    dl:AddRectFilled(V2(x0, y0), V2(x1, y1), HH_UI.u32(a.x, a.y, a.z, 0.10), st.FrameRounding)
-    pcall(function()
-        local cL, cR = HH_UI.u32(a.x, a.y, a.z, 0.22), HH_UI.u32(a.x, a.y, a.z, 0.0)
-        dl:AddRectFilledMultiColor(V2(x0 + 8, y0 + 2), V2(x0 + (x1 - x0) * 0.55, y1 - 2), cL, cR, cR, cL)
-    end)
+    dl:AddRectFilled(V2(x0, y0), V2(x1, y1), HH_UI.u32(a.x, a.y, a.z, 0.07), st.FrameRounding)
+    HH_UI.grad3(dl, x0 + 8, y0 + 2, x1 - 8, y1 - 2, 0.20, 0.10, 0.16)
+    HH_UI.grad3(dl, x0 + 8, y1 - 2, x1 - 8, y1, 1.0, 0.9, 1.0)
 
     -- logo: patrat cu iconita
     local s = H - 16
     local lx, ly = x0 + 10, y0 + 8
-    dl:AddRectFilled(V2(lx, ly), V2(lx + s, ly + s), HH_UI.u32(a.x, a.y, a.z, 0.95), 9)
+    do
+        local c1, c2, c3 = HH_UI.getShades()
+        dl:AddRectFilled(V2(lx, ly), V2(lx + s, ly + s), HH_UI.u32(c2.x, c2.y, c2.z, 0.95), 9)
+        local r = 4
+        pcall(function()
+            dl:AddRectFilledMultiColor(V2(lx + r, ly + r), V2(lx + s - r, ly + s - r),
+                HH_UI.u32(c1.x, c1.y, c1.z, 1), HH_UI.u32(c2.x, c2.y, c2.z, 1),
+                HH_UI.u32(c3.x, c3.y, c3.z, 1), HH_UI.u32(c2.x, c2.y, c2.z, 1))
+        end)
+    end
     local ic = imgui.ico("lifering")
     if ic ~= "" then dl:AddText(V2(lx + (s - fs) * 0.5, ly + (s - fs) * 0.5), HH_UI.u32(0, 0, 0, 0.85), ic) end
 
@@ -7194,7 +7333,8 @@ function HH_UI.topNav(tabs, active)
         local dl = imgui.GetWindowDrawList()
         dl:AddRectFilled(p, V2(p.x + w, p.y + h), HH_UI.u32(a.x, a.y, a.z, 0.06 + 0.18 * s), st.FrameRounding)
         if active == i then
-            dl:AddRectFilled(V2(p.x + 10, p.y + h - 3), V2(p.x + w - 10, p.y + h), HH_UI.u32(a.x, a.y, a.z, 1), 2)
+            HH_UI.grad3(dl, p.x + 4, p.y + 4, p.x + w - 4, p.y + h - 4, 0.14 * s, 0.08 * s, 0.14 * s)
+            HH_UI.grad3(dl, p.x + 10, p.y + h - 3, p.x + w - 10, p.y + h, 1, 1, 1)
         end
         local icon = imgui.tabIcon(i)
         local iw = (icon ~= "") and (fs + 6) or 0
@@ -8756,14 +8896,13 @@ function HH_UI.ppHeader(t)
     local dl = imgui.GetWindowDrawList()
     local p = imgui.GetCursorScreenPos()
     local fs = imgui.GetFontSize()
-    dl:AddRectFilled(V2(p.x, p.y + 1), V2(p.x + 3, p.y + fs + 3), HH_UI.u32(a.x, a.y, a.z, 1), 2)
+    HH_UI.gradV(dl, p.x, p.y + 1, p.x + 3, p.y + fs + 3, 1)
     imgui.SetCursorScreenPos(V2(p.x + 11, p.y))
     HH_UI.ppRaw.TextColored(V4(a.x, a.y, a.z, 1), (icon ~= "" and (icon .. "  ") or "") .. s)
     local w = imgui.GetContentRegionAvail().x
     local p2 = imgui.GetCursorScreenPos()
     pcall(function()
-        dl:AddRectFilledMultiColor(V2(p.x, p2.y), V2(p.x + w, p2.y + 1),
-            HH_UI.u32(a.x, a.y, a.z, 0.55), HH_UI.u32(a.x, a.y, a.z, 0), HH_UI.u32(a.x, a.y, a.z, 0), HH_UI.u32(a.x, a.y, a.z, 0.55))
+        HH_UI.grad3(dl, p.x, p2.y, p.x + w, p2.y + 1, 0.70, 0.40, 0.0)
     end)
     imgui.Dummy(V2(1, 4))
 end
@@ -9259,7 +9398,7 @@ HH_UI.upd = {
     cur     = (function()
         local ok, v = pcall(function() return thisScript().version end)
         v = ok and v and tostring(v):match("[%d%.]+") or nil
-        return v or "1.8"
+        return v or "1.9"
     end)(),
     urlVer  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/version.txt",
     urlLua  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/Helper-Help.lua",
@@ -9514,227 +9653,8 @@ end
 
 -- [ MAIN THEME & STYLES APPLIER ] --
 applyTheme = function(themeId)
-    local style = imgui.GetStyle()
-    local colors = style.Colors
-    local alpha = iniData.settings.win_alpha
-    if themeId > 15 then
-        -- Preserve the existing IDs; the new palette themes start at 16.
-        local theme = HHThemeLib.list[themeId - 15] or HHThemeLib.list[1]
-        HHThemeLib.apply(colors, theme, alpha)
-        return
-    end
-
-  if themeId == 1 then -- Cyber Purple
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.06, 0.04, 0.10, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.10, 0.07, 0.15, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.40, 0.30, 0.80, 0.50)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.15, 0.12, 0.22, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.22, 0.18, 0.35, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.30, 0.25, 0.45, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.35, 0.25, 0.60, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.45, 0.35, 0.80, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(0.55, 0.45, 0.95, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.25, 0.20, 0.40, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.40, 0.30, 0.60, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.50, 0.40, 0.75, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(0.90, 0.85, 1.00, 1.00)
-elseif themeId == 2 then -- Golden Amber
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.10, 0.08, 0.04, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.15, 0.12, 0.07, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.80, 0.60, 0.20, 0.40)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.22, 0.18, 0.10, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.35, 0.28, 0.15, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.45, 0.38, 0.20, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.60, 0.45, 0.15, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.80, 0.60, 0.25, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(1.00, 0.75, 0.35, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.40, 0.30, 0.10, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.60, 0.45, 0.15, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.80, 0.60, 0.25, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(1.00, 0.95, 0.80, 1.00)
-elseif themeId == 3 then -- Glacial Blue
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.04, 0.07, 0.10, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.07, 0.12, 0.18, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.30, 0.70, 1.00, 0.40)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.12, 0.22, 0.35, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.18, 0.35, 0.55, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.25, 0.50, 0.75, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.20, 0.45, 0.70, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.35, 0.65, 0.90, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(0.50, 0.85, 1.00, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.15, 0.30, 0.50, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.25, 0.50, 0.75, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.40, 0.70, 0.95, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(0.80, 0.95, 1.00, 1.00)
-elseif themeId == 4 then -- Ruby Velvet
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.12, 0.04, 0.06, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.18, 0.06, 0.10, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.70, 0.10, 0.20, 0.40)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.30, 0.08, 0.12, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.45, 0.15, 0.20, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.60, 0.22, 0.30, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.55, 0.12, 0.18, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.80, 0.20, 0.30, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(1.00, 0.30, 0.40, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.40, 0.08, 0.12, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.60, 0.15, 0.20, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.85, 0.25, 0.35, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(1.00, 0.85, 0.90, 1.00)
-elseif themeId == 5 then -- Forest Emerald
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.04, 0.08, 0.06, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.06, 0.12, 0.09, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.20, 0.60, 0.30, 0.40)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.10, 0.20, 0.15, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.18, 0.35, 0.25, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.25, 0.50, 0.35, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.15, 0.40, 0.25, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.25, 0.60, 0.40, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(0.35, 0.80, 0.55, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.12, 0.30, 0.20, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.20, 0.45, 0.30, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.30, 0.65, 0.45, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(0.85, 1.00, 0.90, 1.00)
-elseif themeId == 6 then -- Toxic Lime
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.05, 0.06, 0.02, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.08, 0.10, 0.04, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.60, 0.80, 0.10, 0.50)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.15, 0.20, 0.08, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.25, 0.35, 0.12, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.35, 0.50, 0.18, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.40, 0.60, 0.05, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.60, 0.85, 0.10, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(0.80, 1.00, 0.20, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.25, 0.40, 0.05, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.40, 0.60, 0.08, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.60, 0.85, 0.12, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(0.95, 1.00, 0.80, 1.00)
-elseif themeId == 7 then -- Mystic Orchid
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.08, 0.04, 0.08, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.12, 0.06, 0.12, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.90, 0.30, 0.80, 0.40)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.22, 0.10, 0.20, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.35, 0.18, 0.32, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.50, 0.25, 0.45, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.60, 0.20, 0.55, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.80, 0.35, 0.75, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(1.00, 0.50, 0.95, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.40, 0.15, 0.35, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.60, 0.25, 0.55, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.80, 0.35, 0.75, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(1.00, 0.90, 0.98, 1.00)
-elseif themeId == 8 then -- Deep Sea Teal
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.02, 0.06, 0.06, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.04, 0.10, 0.10, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.10, 0.50, 0.50, 0.40)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.08, 0.20, 0.20, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.15, 0.35, 0.35, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.25, 0.50, 0.50, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.10, 0.40, 0.40, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.20, 0.60, 0.60, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(0.30, 0.80, 0.80, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.08, 0.30, 0.30, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.15, 0.45, 0.45, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.25, 0.65, 0.65, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(0.80, 1.00, 1.00, 1.00)
-elseif themeId == 9 then -- Iron Grey
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.08, 0.08, 0.08, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.12, 0.12, 0.12, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.40, 0.40, 0.40, 0.40)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.18, 0.18, 0.18, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.28, 0.28, 0.28, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.40, 0.40, 0.40, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.30, 0.30, 0.30, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.45, 0.45, 0.45, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(0.60, 0.60, 0.60, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.22, 0.22, 0.22, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.35, 0.35, 0.35, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.50, 0.50, 0.50, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(0.95, 0.95, 0.95, 1.00)
-elseif themeId == 10 then -- Magma
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.10, 0.04, 0.04, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.15, 0.06, 0.06, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.90, 0.30, 0.10, 0.50)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.25, 0.08, 0.08, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.40, 0.15, 0.15, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.55, 0.25, 0.25, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.70, 0.20, 0.08, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.90, 0.35, 0.15, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(1.00, 0.50, 0.25, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.50, 0.12, 0.08, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.70, 0.25, 0.12, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.90, 0.40, 0.20, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(1.00, 0.90, 0.80, 1.00)
-elseif themeId == 11 then -- Cyberpunk Pink
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.06, 0.04, 0.10, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.10, 0.06, 0.15, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(1.00, 0.00, 0.60, 0.50)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.20, 0.08, 0.25, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.35, 0.15, 0.40, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.50, 0.22, 0.60, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.70, 0.15, 0.50, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.90, 0.25, 0.70, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(1.00, 0.35, 0.90, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.50, 0.10, 0.40, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.70, 0.20, 0.55, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.90, 0.30, 0.75, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(1.00, 0.90, 1.00, 1.00)
-elseif themeId == 12 then -- Neon Acid
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.04, 0.06, 0.04, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.07, 0.12, 0.07, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.40, 1.00, 0.10, 0.50)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.12, 0.25, 0.12, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.20, 0.40, 0.20, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.30, 0.60, 0.30, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.30, 0.70, 0.15, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.45, 0.90, 0.25, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(0.60, 1.00, 0.40, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.20, 0.50, 0.10, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.35, 0.70, 0.20, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.50, 0.90, 0.30, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(0.90, 1.00, 0.90, 1.00)
-elseif themeId == 13 then -- Royal Gold
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.06, 0.05, 0.03, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.10, 0.08, 0.05, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(1.00, 0.75, 0.10, 0.50)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.18, 0.15, 0.08, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.30, 0.25, 0.12, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.45, 0.38, 0.20, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.60, 0.45, 0.10, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.80, 0.60, 0.20, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(1.00, 0.75, 0.30, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.40, 0.30, 0.08, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.60, 0.45, 0.15, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.80, 0.60, 0.25, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(1.00, 0.95, 0.80, 1.00)
-elseif themeId == 14 then -- Void Space
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.02, 0.02, 0.06, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.04, 0.04, 0.10, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(0.30, 0.40, 0.90, 0.40)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.08, 0.10, 0.22, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.15, 0.20, 0.35, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.25, 0.30, 0.50, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.20, 0.30, 0.60, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.35, 0.45, 0.80, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(0.50, 0.60, 1.00, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.15, 0.20, 0.40, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.25, 0.35, 0.60, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.40, 0.50, 0.80, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(0.85, 0.90, 1.00, 1.00)
-elseif themeId == 15 then -- Blood Moon
-    colors[imgui.Col.WindowBg] = imgui.ImVec4(0.06, 0.02, 0.02, alpha)
-    colors[imgui.Col.ChildBg] = imgui.ImVec4(0.10, 0.04, 0.04, 1.00)
-    colors[imgui.Col.Border] = imgui.ImVec4(1.00, 0.15, 0.15, 0.40)
-    colors[imgui.Col.FrameBg] = imgui.ImVec4(0.22, 0.08, 0.08, 1.00)
-    colors[imgui.Col.FrameBgHovered] = imgui.ImVec4(0.35, 0.15, 0.15, 1.00)
-    colors[imgui.Col.FrameBgActive] = imgui.ImVec4(0.50, 0.25, 0.25, 1.00)
-    colors[imgui.Col.Button] = imgui.ImVec4(0.65, 0.15, 0.15, 0.60)
-    colors[imgui.Col.ButtonHovered] = imgui.ImVec4(0.85, 0.25, 0.25, 0.80)
-    colors[imgui.Col.ButtonActive] = imgui.ImVec4(1.00, 0.35, 0.35, 1.00)
-    colors[imgui.Col.Header] = imgui.ImVec4(0.45, 0.08, 0.08, 0.70)
-    colors[imgui.Col.HeaderHovered] = imgui.ImVec4(0.65, 0.20, 0.20, 0.80)
-    colors[imgui.Col.HeaderActive] = imgui.ImVec4(0.85, 0.30, 0.30, 1.00)
-    colors[imgui.Col.Text] = imgui.ImVec4(1.00, 0.80, 0.80, 1.00)
-end
+    local colors = imgui.GetStyle().Colors
+    HHThemeLib.apply(colors, HHThemeLib.get(themeId), iniData.settings.win_alpha)
 end
 
 applyStyle = function(styleId)

@@ -1,4 +1,3 @@
-1.8
-Daily Job: /andaily, /anjobazi, /annextjob
-Curatare cod si helperi comuni
-
+1.9
+Teme noi: 36 de teme cu gradient pe 3 nuante (Aurora, Neon, Calde, Minimal)
+Butoane si carduri de tema reparate, design modern
