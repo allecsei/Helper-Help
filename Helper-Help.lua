@@ -1,7 +1,7 @@
-script_name("Helper Help v1.9")
+script_name("Helper Help v2.0")
 script_author("allecsei")
 script_description("Inspirat dupa Tupi & Madalin")
-script_version("1.9")
+script_version("2.0")
 
 local WANT_FONT = true  -- fa-solid-900.ttf in resource\fonts (false daca scriptul nu foloseste Font Awesome)
 local WANT_FA6  = true  -- fAwesome6.lua in lib (false daca scriptul nu il foloseste)
@@ -4765,11 +4765,21 @@ local function renderJobClashDetails()
      imgui.Spacing()
      imgui.BeginChild("ClashVehicles", imgui.ImVec2(0, 120), true)
         if iniData.settings.lang == 0 then
+            imgui.TextColored(imgui.ImVec4(0.3, 1, 0.3, 1), imgui.pre("list") .. "JOBURI ELIGIBILE (16):")
+            imgui.TextWrapped("Curier, Distribuitor de Droguri, Hot de masini, Mecanic, Distribuitor de Arme, Arheolog, Electrician, Muncitor la Cariera, Taietor de Lemne, Miner, Gunoier, Pescar, Camionagiu, Chimist, Vanator si Pompier.")
+        else
+            imgui.TextColored(imgui.ImVec4(0.3, 1, 0.3, 1), imgui.pre("list") .. "ELIGIBLE JOBS (16):")
+            imgui.TextWrapped("Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist, Electrician, Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Hunter and Firefighter.")
+        end
+    imgui.EndChild()
+    imgui.Spacing()
+    imgui.BeginChild("ClashExclusions", imgui.ImVec2(0, 120), true)
+        if iniData.settings.lang == 0 then
             imgui.TextColored(imgui.ImVec4(1, 0.2, 0.2, 1), imgui.pre("warn") .. "RESTRICTII EXCLUSE:")
-            imgui.TextWrapped("Urmatoarele joburi NU pot fi selectate: Hot buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester, Pompier.")
+            imgui.TextWrapped("Urmatoarele joburi NU pot fi selectate: Hot buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester.")
         else
             imgui.TextColored(imgui.ImVec4(1, 0.2, 0.2, 1), imgui.pre("warn") .. "EXCLUDED RESTRICTIONS:")
-            imgui.TextWrapped("The following jobs CANNOT be selected: Pickpocket, Detective, Lawyer, Farmer, Bus Driver, Craftsman, Firefighter.")
+            imgui.TextWrapped("The following jobs CANNOT be selected: Pickpocket, Detective, Lawyer, Farmer, Bus Driver, Craftsman.")
         end
     imgui.EndChild()
 end
@@ -7919,7 +7929,8 @@ function HH_UI.jz.onMsg(clean)
     if not iniData.jobzi.sugestii then return end
     local low = tostring(clean or ""):lower()
     if low:find("urmatorul job al zilei", 1, true) or low:find("jobul zilei va fi", 1, true)
-        or low:find("jobul zilei de azi", 1, true) or low:find("daily job", 1, true) then return end
+        or low:find("jobul zilei de azi", 1, true) or low:find("daily job", 1, true)
+        or low:find("clash", 1, true) then return end
     if not (low:find("urmatorul job", 1, true) or low:find("jobul zilei maine", 1, true)
         or low:find("jobul de maine", 1, true) or low:find("ce job e maine", 1, true)) then return end
     if os.clock() - jz.lastSug < 20 then return end
@@ -8133,11 +8144,493 @@ function HH_UI.jz.render(isRO)
             inicfg.save(iniData, directIni)
         end
 
+
+        HH_UI.h2Section("list", (isRO and "Joburi in rotatie (" or "Jobs in rotation (") .. #jz.jobs .. ")")
+        local half = math.ceil(#jz.jobs / 2)
+        local x0 = imgui.GetCursorPosX()
+        local cw = math.floor(imgui.GetContentRegionAvail().x / 2)
+        for i = 1, half do
+            for k = 0, 1 do
+                local j = i + k * half
+                if jz.jobs[j] then
+                    if k == 1 then imgui.SameLine(x0 + cw) end
+                    local cur = (j == iA)
+                    local txt = string.format("#%02d  %s%s", j, imgui.pre(HH_JOB_ICONS[jz.jobs[j][2]] or "briefcase"), jz.uiName(j, isRO))
+                    if cur then imgui.TextColored(V4(a.x, a.y, a.z, 1), txt .. (isRO and "   <- azi" or "   <- today"))
+                    else imgui.Text(txt) end
+                end
+            end
+        end
+    end
+    imgui.Spacing()
+    imgui.Separator()
+end
+
+-- =====================================================================
+-- [ JOB CLASH ] (acelasi sistem ca Jobul Zilei)
+-- Rotatie de 16 joburi pornind de la o data de referinta (salvata in ini).
+-- Apare in tabul Jobs: banner pe grila + panou complet pe pagina "Job Clash".
+-- Comenzi: /anclash /.clash [data] | /anclashazi /.clashazi | /annextclash /.nextclash | /.jobulclash [data]
+-- =====================================================================
+HH_UI.jc = {
+    -- { nume RO (folosit pe /an), index in jobs_list (pentru iconita / pagina jobului) }
+    -- ordinea: Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist,
+    -- Electrician, Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Vanator, Pompier
+    jobs = {
+        { "Curier", 11 },              { "Distribuitor de Droguri", 12 }, { "Hot de masini", 13 },
+        { "Mecanic", 14 },             { "Distribuitor de Arme", 15 },    { "Arheolog", 16 },
+        { "Electrician", 17 },         { "Muncitor la Cariera", 1 },      { "Taietor de Lemne", 2 },
+        { "Miner", 3 },                { "Gunoier", 4 },                  { "Pescar", 6 },
+        { "Camionagiu", 7 },           { "Chimist", 9 },                  { "Vanator", 21 },
+        { "Pompier", 22 },
+    },
+    CLASH_PAGE = 24,               -- "Job Clash" din jobs_list
+    tab = 1,                       -- 1 Live, 2 Calendar, 3 Referinta
+    inData  = imgui.new.char[64]("25"),
+    refData = imgui.new.char[32](""),
+    refIdx  = imgui.new.int(12),
+    zile    = imgui.new.int(14),
+    sugBuf  = imgui.new.bool(true),
+    lastSug = 0,
+}
+do
+    local jz = HH_UI.jc
+    if type(iniData.jobclash) ~= "table" then iniData.jobclash = {} end
+    local c = iniData.jobclash
+    c.ref_zi    = tonumber(c.ref_zi) or 11
+    c.ref_luna  = tonumber(c.ref_luna) or 12
+    c.ref_an    = tonumber(c.ref_an) or 2026
+    c.ref_index = math.max(1, math.min(#jz.jobs, tonumber(c.ref_index) or 12))
+    c.zile      = math.max(3, math.min(30, tonumber(c.zile) or 14))
+    if c.sugestii == nil then c.sugestii = true end
+    ffi.copy(jz.refData, string.format("%02d.%02d.%04d", c.ref_zi, c.ref_luna, c.ref_an))
+    jz.refIdx[0], jz.zile[0], jz.sugBuf[0] = c.ref_index, c.zile, c.sugestii and true or false
+end
+
+function HH_UI.jc.ts(zi, luna, an)
+    return os.time({ day = zi, month = luna, year = an, hour = 12, min = 0, sec = 0 })
+end
+
+-- -> nume RO, index rotatie (1..16), diferenta zile fata de azi, index jobs_list
+function HH_UI.jc.jobFor(zi, luna, an)
+    local jz, c = HH_UI.jc, iniData.jobclash
+    local diff = math.floor((jz.ts(zi, luna, an) - jz.ts(c.ref_zi, c.ref_luna, c.ref_an) + 3600) / 86400)
+    local idx = ((c.ref_index - 1 + diff) % #jz.jobs) + 1
+    local t = os.date("*t")
+    local fromToday = math.floor((jz.ts(zi, luna, an) - jz.ts(t.day, t.month, t.year) + 3600) / 86400)
+    return jz.jobs[idx][1], idx, fromToday, jz.jobs[idx][2]
+end
+
+-- numele afisat in meniu (EN = numele din lista de joburi a scriptului)
+function HH_UI.jc.uiName(idx, isRO)
+    local j = HH_UI.jc.jobs[idx]
+    if isRO then return j[1] end
+    return jobs_list[j[2]] or j[1]
+end
+
+-- "", "25", "25.12.2026", "25/12/2026" -> zi, luna, an
+function HH_UI.jc.parse(str)
+    local clean = tostring(str or ""):match("^%s*(.-)%s*$")
+    local t = os.date("*t")
+    if clean == "" then return t.day, t.month, t.year end
+    local zi, luna, an = clean:match("^(%d+)[%./](%d+)[%./](%d+)$")
+    if not zi then
+        local z = clean:match("^(%d+)$")
+        if z then zi, luna, an = z, t.month, t.year end
+    end
+    zi, luna, an = tonumber(zi), tonumber(luna), tonumber(an)
+    if not zi or not luna or not an then return nil end
+    if an < 100 then an = an + 2000 end
+    if zi < 1 or zi > 31 or luna < 1 or luna > 12 or an < 2000 or an > 2100 then return nil end
+    -- data reala (ex: 31.02 nu exista)
+    local chk = os.date("*t", HH_UI.jc.ts(zi, luna, an))
+    if chk.day ~= zi or chk.month ~= luna then return nil end
+    return zi, luna, an
+end
+
+function HH_UI.jc.tomorrow()
+    local t = os.date("*t")
+    return os.date("*t", HH_UI.jc.ts(t.day, t.month, t.year) + 86400)
+end
+
+function HH_UI.jc.dateStr(zi, luna, an) return string.format("%02d.%02d.%04d", zi, luna, an) end
+
+-- ---------- mesaje (acelasi stil ca /anwiki... / .wiki...) ----------
+-- numele jobului pentru chat: RO = nume B-Zone, EN = numele din lista scriptului
+function HH_UI.jc.chatName(idx, isRO)
+    return HH_UI.jc.uiName(idx, isRO)
+end
+
+-- kind: "daily" (data aleasa) | "azi" | "next"
+-- toAn = true  -> textul pentru /an (CP1251, fara culori)
+-- toAn = false -> mesajul local colorat (ca la .wiki...)
+function HH_UI.jc.msg(kind, zi, luna, an, toAn)
+    local jz = HH_UI.jc
+    local isRO = (iniData.settings.lang == 0)
+    local _, idx = jz.jobFor(zi, luna, an)
+    local job, ds = jz.chatName(idx, isRO), jz.dateStr(zi, luna, an)
+    local g = HH_FA.greet(isRO)
+    local G, W = "{09ff00}", "{FFFFFF}"
+    if kind == "next" then
+        if toAn then
+            return isRO and ("/an " .. g .. " Job Clash-ul de maine (" .. ds .. ") va fi " .. job .. "!")
+                         or ("/an " .. g .. " Tomorrow's Job Clash (" .. ds .. ") will be " .. job .. "!")
+        end
+        return isRO and (G .. g .. W .. " Job Clash-ul de maine (" .. G .. ds .. W .. ") va fi " .. G .. job .. W .. "!")
+                     or (G .. g .. W .. " Tomorrow's Job Clash (" .. G .. ds .. W .. ") will be " .. G .. job .. W .. "!")
+    elseif kind == "azi" then
+        if toAn then
+            return isRO and ("/an " .. g .. " Job Clash-ul de azi (" .. ds .. ") este " .. job .. "!")
+                         or ("/an " .. g .. " Today's Job Clash (" .. ds .. ") is " .. job .. "!")
+        end
+        return isRO and (G .. g .. W .. " Job Clash-ul de azi (" .. G .. ds .. W .. ") este " .. G .. job .. W .. "!")
+                     or (G .. g .. W .. " Today's Job Clash (" .. G .. ds .. W .. ") is " .. G .. job .. W .. "!")
+    end
+    if toAn then
+        return isRO and ("/an " .. g .. " Pe data de " .. ds .. " Job Clash-ul va fi " .. job .. "!")
+                     or ("/an " .. g .. " On " .. ds .. " the Job Clash will be " .. job .. "!")
+    end
+    return isRO and (G .. g .. W .. " Pe data de " .. G .. ds .. W .. " Job Clash-ul va fi " .. G .. job .. W .. "!")
+                 or (G .. g .. W .. " On " .. G .. ds .. W .. " the Job Clash will be " .. G .. job .. W .. "!")
+end
+
+-- text pentru tooltip-uri in meniu (UTF-8)
+function HH_UI.jc.preview(kind, zi, luna, an)
+    local s = HH_UI.jc.msg(kind, zi, luna, an, true)
+    local ok, res = pcall(function() return u8(s) end)
+    return ok and res or s
+end
+function HH_UI.jc.lineDaily(zi, luna, an) return HH_UI.jc.preview("daily", zi, luna, an) end
+function HH_UI.jc.lineNext()
+    local m = HH_UI.jc.tomorrow()
+    return HH_UI.jc.preview("next", m.day, m.month, m.year)
+end
+
+function HH_UI.jc.errDate()
+    local isRO = (iniData.settings.lang == 0)
+    sampAddChatMessage(isRO and "{f54242}[Job Clash]{FFFFFF} Data invalida! Exemplu: {09ff00}/anclash 25{FFFFFF} sau {09ff00}/anclash 13.12.2026"
+                             or "{f54242}[Job Clash]{FFFFFF} Invalid date! Example: {09ff00}/anclash 25{FFFFFF} or {09ff00}/anclash 13.12.2026", -1)
+end
+
+-- mode: "send" (/an...), "chat" (pune /an... in chat fara sa trimita), "local" (.comanda)
+function HH_UI.jc.out(kind, zi, luna, an, mode)
+    local jz = HH_UI.jc
+    if mode == "local" then
+        sampAddChatMessage(jz.msg(kind, zi, luna, an, false), -1)
+        return
+    end
+    local line = jz.msg(kind, zi, luna, an, true)
+    if mode == "chat" then
+        HH_UI.toChat(line)
+    else
+        sampSendChat(line)
+    end
+end
+
+-- data aleasa ("" = azi)
+function HH_UI.jc.daily(raw, mode)
+    local zi, luna, an = HH_UI.jc.parse(raw)
+    if not zi then HH_UI.jc.errDate() return end
+    HH_UI.jc.out("daily", zi, luna, an, mode)
+end
+
+function HH_UI.jc.today(mode)
+    local t = os.date("*t")
+    HH_UI.jc.out("azi", t.day, t.month, t.year, mode)
+end
+
+function HH_UI.jc.next(mode)
+    local m = HH_UI.jc.tomorrow()
+    HH_UI.jc.out("next", m.day, m.month, m.year, mode)
+end
+
+-- /.jobulclash [data] - un singur rand, doar pentru tine (fara spam)
+function HH_UI.jc.info(raw)
+    local jz = HH_UI.jc
+    local isRO = (iniData.settings.lang == 0)
+    local zi, luna, an = jz.parse(raw)
+    if not zi then jz.errDate() return end
+    local _, idx, d = jz.jobFor(zi, luna, an)
+    local when = (d == 0 and (isRO and "azi" or "today"))
+        or (d == 1 and (isRO and "maine" or "tomorrow"))
+        or (d == -1 and (isRO and "ieri" or "yesterday"))
+        or (d > 0 and ((isRO and "peste " or "in ") .. d .. (isRO and " zile" or " days")))
+        or ((isRO and "acum " or "") .. math.abs(d) .. (isRO and " zile" or " days ago"))
+    sampAddChatMessage(string.format("{09ff00}[%s]{FFFFFF} %s {B4B4B4}(%s){FFFFFF} -> {09ff00}%s {B4B4B4}(#%d)",
+        "Job Clash", jz.dateStr(zi, luna, an), when, jz.chatName(idx, isRO), idx), -1)
+end
+
+-- lista locala pe mai multe zile (nefolosita de comenzi)
+function HH_UI.jc.listDays(nr)
+    local jz = HH_UI.jc
+    local isRO = (iniData.settings.lang == 0)
+    nr = math.max(1, math.min(30, tonumber(nr) or 7))
+    local t = os.date("*t")
+    local start = jz.ts(t.day, t.month, t.year)
+    sampAddChatMessage(isRO and string.format("{09ff00}[Job Clash]{FFFFFF} Urmatoarele {09ff00}%d{FFFFFF} zile:", nr)
+                             or string.format("{09ff00}[Job Clash]{FFFFFF} Next {09ff00}%d{FFFFFF} days:", nr), -1)
+    for i = 0, nr - 1 do
+        local d = os.date("*t", start + i * 86400)
+        local _, idx = jz.jobFor(d.day, d.month, d.year)
+        local et = (i == 0 and (isRO and " (azi)" or " (today)")) or (i == 1 and (isRO and " (maine)" or " (tomorrow)")) or ""
+        sampAddChatMessage(string.format("{FFFFFF}%s%s {09ff00}-> %s {B4B4B4}(#%d)", jz.dateStr(d.day, d.month, d.year), et, jz.chatName(idx, isRO), idx), -1)
+    end
+end
+
+-- deschide meniul direct pe pagina Job Clash
+function HH_UI.jc.open()
+    WinState[0] = true
+    active_tab = 2
+    selected_job = HH_UI.jc.CLASH_PAGE
+end
+
+-- lista comenzilor (folosita si in meniu, si in tabul Main)
+HH_UI.jc.cmds = {
+    { "/anclash / .clash",         "Job Clash pentru o data (+ data, ex: 25 sau 25.12.2026)", "Job Clash for a date (+ date, e.g. 25 or 25.12.2026)" },
+    { "/anclashazi / .clashazi",   "Job Clash-ul de azi",                                     "Today's Job Clash" },
+    { "/annextclash / .nextclash", "Job Clash-ul de maine",                                   "Tomorrow's Job Clash" },
+    { ".jobulclash",               "Job Clash pentru data aleasa, un singur rand (+ data, doar pentru tine)", "Job Clash for the chosen date, one line (+ date, only for you)" },
+}
+
+function HH_UI.jc.registerCmds()
+    local jz = HH_UI.jc
+    -- /an... = trimite pe chat-ul de anunturi | .... = doar tu vezi mesajul
+    sampRegisterChatCommand("anclash",     function(a) jz.daily(a, "send") end)
+    sampRegisterChatCommand(".clash",      function(a) jz.daily(a, "local") end)
+    sampRegisterChatCommand("anclashazi",  function() jz.today("send") end)
+    sampRegisterChatCommand(".clashazi",   function() jz.today("local") end)
+    sampRegisterChatCommand("annextclash", function() jz.next("send") end)
+    sampRegisterChatCommand(".nextclash",  function() jz.next("local") end)
+    sampRegisterChatCommand(".jobulclash", function(a) jz.info(a) end)
+end
+
+-- sugestie cand cineva intreaba de Job Clash (cooldown 20s, nu reactioneaza la propriul /an)
+function HH_UI.jc.onMsg(clean)
+    local jz = HH_UI.jc
+    if not iniData.jobclash.sugestii then return end
+    local low = tostring(clean or ""):lower()
+    if not low:find("clash", 1, true) then return end
+    if low:find("job clash-ul de azi", 1, true) or low:find("job clash-ul de maine", 1, true)
+        or low:find("job clash-ul va fi", 1, true) or low:find("today's job clash", 1, true)
+        or low:find("tomorrow's job clash", 1, true) or low:find("the job clash will be", 1, true)
+        or low:find("primele 3 locuri", 1, true) or low:find("top 3 players", 1, true) then return end
+    if not (low:find("?", 1, true) or low:find("ce job", 1, true) or low:find("care e", 1, true)
+        or low:find("care este", 1, true) or low:find("maine", 1, true)) then return end
+    if os.clock() - jz.lastSug < 20 then return end
+    jz.lastSug = os.clock()
+    local t, m = os.date("*t"), jz.tomorrow()
+    if low:find("maine", 1, true) or low:find("urmator", 1, true) then
+        sampAddChatMessage(string.format("{FFD700}[Sugestie Clash]{FFFFFF} Maine (%s): {00FF00}%s{FFFFFF} - {09ff00}/annextclash{FFFFFF} ca sa raspunzi pe /an",
+            jz.dateStr(m.day, m.month, m.year), (jz.jobFor(m.day, m.month, m.year))), -1)
+    else
+        sampAddChatMessage(string.format("{FFD700}[Sugestie Clash]{FFFFFF} Azi (%s): {00FF00}%s{FFFFFF} - {09ff00}/anclashazi{FFFFFF} ca sa raspunzi pe /an",
+            jz.dateStr(t.day, t.month, t.year), (jz.jobFor(t.day, t.month, t.year))), -1)
+    end
+end
+
+-- ---------- UI ----------
+function HH_UI.jc.accentBtn(label, active, w, h)
+    local a = HH_UI.getAccent()
+    local al = active and 0.85 or 0.15
+    imgui.PushStyleColor(imgui.Col.Button, imgui.ImVec4(a.x, a.y, a.z, al))
+    imgui.PushStyleColor(imgui.Col.ButtonHovered, imgui.ImVec4(a.x, a.y, a.z, active and 0.95 or 0.35))
+    imgui.PushStyleColor(imgui.Col.ButtonActive, imgui.ImVec4(a.x, a.y, a.z, 0.60))
+    if active then imgui.PushStyleColor(imgui.Col.Text, imgui.ImVec4(0, 0, 0, 0.90)) end
+    local r = imgui.Button(label, imgui.ImVec2(w or 0, h or 0))
+    imgui.PopStyleColor(active and 4 or 3)
+    return r
+end
+
+function HH_UI.jc.tip(text)
+    if imgui.IsItemHovered(0) then imgui.SetTooltip(text) end
+end
+
+-- banner mic deasupra grilei de joburi; click => pagina Job Clash
+function HH_UI.jc.banner(isRO)
+    local jz = HH_UI.jc
+    local V2 = imgui.ImVec2
+    local a = HH_UI.getAccent()
+    local t, m = os.date("*t"), jz.tomorrow()
+    local _, iA, _, jA = jz.jobFor(t.day, t.month, t.year)
+    local _, iM = jz.jobFor(m.day, m.month, m.year)
+    local w, h = imgui.GetContentRegionAvail().x, 46
+    local p = imgui.GetCursorScreenPos()
+    local clicked = imgui.InvisibleButton("##jc_banner", V2(math.max(w, 1), h))
+    local hov = imgui.IsItemHovered(0)
+    local dl = imgui.GetWindowDrawList()
+    local fs = imgui.GetFontSize()
+    local col = imgui.GetStyle().Colors[imgui.Col.Text]
+    dl:AddRectFilled(p, V2(p.x + w, p.y + h), HH_UI.u32(a.x, a.y, a.z, hov and 0.24 or 0.12), 8)
+    dl:AddRect(p, V2(p.x + w, p.y + h), HH_UI.u32(a.x, a.y, a.z, hov and 0.80 or 0.35), 8, 15, 1.0)
+    local x = p.x + 12
+    local ic = imgui.ico(HH_JOB_ICONS[jA] or "fist")
+    if ic ~= "" then
+        dl:AddRectFilled(V2(x, p.y + 7), V2(x + 32, p.y + 39), HH_UI.u32(a.x, a.y, a.z, 0.90), 8)
+        dl:AddText(V2(x + (32 - fs) * 0.5, p.y + (h - fs) * 0.5), HH_UI.u32(0, 0, 0, 0.85), ic)
+        x = x + 44
+    end
+    local s1 = (isRO and "JOB CLASH AZI: " or "JOB CLASH TODAY: ") .. jz.uiName(iA, isRO)
+    dl:AddText(V2(x, p.y + 6), HH_UI.u32(a.x, a.y, a.z, 1), s1)
+    local s2 = (isRO and "Maine: " or "Tomorrow: ") .. jz.uiName(iM, isRO) .. "   |   " .. (isRO and "click pentru calendar si /an" or "click for calendar and /an")
+    dl:AddText(V2(x, p.y + 6 + fs + 2), HH_UI.u32(col.x, col.y, col.z, 0.65), s2)
+    imgui.Spacing()
+    return clicked
+end
+
+function HH_UI.jc.render(isRO)
+    local jz, c = HH_UI.jc, iniData.jobclash
+    local V2, V4 = imgui.ImVec2, imgui.ImVec4
+    local a = HH_UI.getAccent()
+    local sp = imgui.GetStyle().ItemSpacing.x
+    local t, m = os.date("*t"), jz.tomorrow()
+    local _, iA, _, jA = jz.jobFor(t.day, t.month, t.year)
+    local _, iM, _, jM = jz.jobFor(m.day, m.month, m.year)
+
+    HH_UI.h2Section("fist", isRO and "Job Clash - rotatie live" or "Job Clash - live rotation")
+
+    -- 3 carduri: azi / maine / pozitie in rotatie
+    local w3 = math.floor((imgui.GetContentRegionAvail().x - sp * 2) / 3)
+    HH_UI.jobStat("jz_st1", w3, HH_JOB_ICONS[jA] or "fist",
+        (isRO and "Azi " or "Today ") .. jz.dateStr(t.day, t.month, t.year), jz.uiName(iA, isRO))
+    imgui.SameLine()
+    HH_UI.jobStat("jz_st2", w3, HH_JOB_ICONS[jM] or "fist",
+        (isRO and "Maine " or "Tomorrow ") .. jz.dateStr(m.day, m.month, m.year), jz.uiName(iM, isRO))
+    imgui.SameLine()
+    HH_UI.jobStat("jz_st3", 0, "sync", isRO and "Pozitie in rotatie" or "Rotation position", string.format("#%d / %d", iA, #jz.jobs))
+
+    -- sub-taburi
+    imgui.Spacing()
+    local names = isRO and { "Live & Simulare", "Calendar", "Referinta & Setari" }
+                        or { "Live & Simulate", "Calendar", "Reference & Settings" }
+    local icons = { "bolt", "calday", "sliders" }
+    local bw = math.floor((imgui.GetContentRegionAvail().x - sp * 2) / 3)
+    for i = 1, 3 do
+        if i > 1 then imgui.SameLine() end
+        if jz.accentBtn(imgui.pre(icons[i]) .. names[i] .. "##jc_tab" .. i, jz.tab == i, (i == 3) and -1 or bw, 30) then jz.tab = i end
+    end
+    imgui.Spacing()
+
+    if jz.tab == 1 then
+        imgui.Text(isRO and "Calculeaza Job Clash-ul pentru o data (ex: 25 sau 13.12.2026, gol = azi):"
+                         or "Get the Job Clash for a date (e.g. 25 or 13.12.2026, empty = today):")
+        imgui.SetNextItemWidth(200)
+        imgui.InputText("##jc_date", jz.inData, ffi.sizeof(jz.inData))
+        imgui.SameLine()
+        local raw = ffi.string(jz.inData)
+        local zi, luna, an = jz.parse(raw)
+        if zi then
+            local _, idx, d = jz.jobFor(zi, luna, an)
+            local when = (d == 0 and (isRO and "AZI" or "TODAY"))
+                or (d > 0 and ((isRO and "peste " or "in ") .. d .. (isRO and " zile" or " days")))
+                or ((isRO and "acum " or "") .. math.abs(d) .. (isRO and " zile" or " days ago"))
+            imgui.TextColored(V4(0.40, 0.95, 1.00, 1), string.format("-> %s (#%d)  [%s]", jz.uiName(idx, isRO), idx, when))
+        else
+            imgui.TextColored(V4(1.00, 0.35, 0.35, 1), isRO and "-> data invalida" or "-> invalid date")
+        end
+
         imgui.Spacing()
-        if imgui.Checkbox((isRO and "Sugestie in chat cand cineva intreaba de jobul de maine" or "Chat hint when someone asks about tomorrow's job") .. "##jz_sug", jz.sugBuf) then
-            c.sugestii = jz.sugBuf[0]
+        local b = math.floor((imgui.GetContentRegionAvail().x - sp * 2) / 3)
+        if jz.accentBtn(imgui.pre("bullhorn") .. (isRO and "Trimite pe /an" or "Send on /an") .. "##jc_s1", true, b, 32) then jz.daily(raw, "send") end
+        jz.tip(zi and jz.lineDaily(zi, luna, an) or "")
+        imgui.SameLine()
+        if jz.accentBtn(imgui.pre("comment") .. (isRO and "Pune in chat" or "Put in chat") .. "##jc_c1", false, b, 32) then jz.daily(raw, "chat") end
+        jz.tip(isRO and "Scrie mesajul in chat fara sa-l trimita" or "Types the message in chat without sending")
+        imgui.SameLine()
+        if jz.accentBtn(imgui.pre("search") .. (isRO and ".clash (doar eu)" or ".clash (only me)") .. "##jc_m1", false, -1, 32) then jz.daily(raw, "local") end
+
+        HH_UI.h2Section("chevron", isRO and "Job Clash maine" or "Job Clash tomorrow")
+        imgui.TextDisabled(jz.lineNext())
+        if jz.accentBtn(imgui.pre("bullhorn") .. (isRO and "Trimite /annextclash" or "Send /annextclash") .. "##jc_s2", true, b, 32) then jz.next("send") end
+        imgui.SameLine()
+        if jz.accentBtn(imgui.pre("comment") .. (isRO and "Pune in chat" or "Put in chat") .. "##jc_c2", false, b, 32) then jz.next("chat") end
+        imgui.SameLine()
+        if jz.accentBtn(imgui.pre("search") .. (isRO and ".nextclash (doar eu)" or ".nextclash (only me)") .. "##jc_m2", false, -1, 32) then jz.next("local") end
+
+        HH_UI.h2Section("terminal", isRO and "Comenzi" or "Commands")
+        imgui.TextDisabled(isRO and "/an... = trimite pe /an   |   .comanda = doar tu vezi mesajul"
+                                 or "/an... = sends on /an   |   .command = only you see the message")
+        HH_UI.cmdRowN = 950   -- ID-uri fixe: altfel randurile se recreeaza in fiecare cadru si click-ul nu se prinde
+        for _, cm in ipairs(jz.cmds) do HH_UI.cmdRow(cm[1], isRO and cm[2] or cm[3]) end
+
+    elseif jz.tab == 2 then
+        imgui.Text(isRO and "Zile afisate:" or "Days shown:")
+        imgui.SameLine()
+        imgui.SetNextItemWidth(180)
+        if imgui.SliderInt("##jc_days", jz.zile, 3, 30) then
+            c.zile = jz.zile[0]
             inicfg.save(iniData, directIni)
         end
+        imgui.Spacing()
+        local start = jz.ts(t.day, t.month, t.year)
+        local dl = imgui.GetWindowDrawList()
+        local fs = imgui.GetFontSize()
+        local col = imgui.GetStyle().Colors[imgui.Col.Text]
+        for i = 0, jz.zile[0] - 1 do
+            local d = os.date("*t", start + i * 86400)
+            local ds = jz.dateStr(d.day, d.month, d.year)
+            local _, idx, _, jl = jz.jobFor(d.day, d.month, d.year)
+            local w, h = imgui.GetContentRegionAvail().x, fs + 16
+            local p = imgui.GetCursorScreenPos()
+            local hl = (i == 0) and 0.22 or ((i % 2 == 0) and 0.05 or 0.0)
+            if hl > 0 then dl:AddRectFilled(p, V2(p.x + w, p.y + h), HH_UI.u32(a.x, a.y, a.z, hl), 6) end
+            local ty = p.y + (h - fs) * 0.5
+            local tag = (i == 0 and (isRO and "AZI" or "TODAY")) or (i == 1 and (isRO and "MAINE" or "TOMORROW"))
+                or (isRO and ({ "Dum", "Lun", "Mar", "Mie", "Joi", "Vin", "Sam" })[d.wday] or ({ "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" })[d.wday])
+            dl:AddText(V2(p.x + 8, ty), HH_UI.u32(col.x, col.y, col.z, 0.75), ds)
+            dl:AddText(V2(p.x + 100, ty), HH_UI.u32(a.x, a.y, a.z, 1), tag)
+            local ic = imgui.ico(HH_JOB_ICONS[jl] or "briefcase")
+            local x = p.x + 185
+            if ic ~= "" then dl:AddText(V2(x, ty), HH_UI.u32(a.x, a.y, a.z, 0.9), ic); x = x + fs + 8 end
+            dl:AddText(V2(x, ty), HH_UI.u32(col.x, col.y, col.z, 1), string.format("%s  (#%d)", jz.uiName(idx, isRO), idx))
+            -- butoane in dreapta
+            local bW = 54
+            imgui.SetCursorScreenPos(V2(p.x + w - bW * 3 - sp * 2 - 4, p.y + (h - fs - 6) * 0.5))
+            if imgui.SmallButton(imgui.pre("bullhorn") .. "/an##jc_cs" .. i) then jz.daily(ds, "send") end
+            jz.tip(jz.lineDaily(d.day, d.month, d.year))
+            imgui.SameLine()
+            if imgui.SmallButton(imgui.pre("search") .. ".clash##jc_cm" .. i) then jz.daily(ds, "local") end
+            imgui.SameLine()
+            if imgui.SmallButton(imgui.pre("info") .. "Info##jc_ci" .. i) then selected_job = jl end
+            jz.tip(isRO and "Deschide pagina jobului" or "Open the job page")
+            imgui.SetCursorScreenPos(V2(p.x, p.y + h + 2))
+            imgui.Dummy(V2(w, 0))
+        end
+
+    else
+        imgui.TextWrapped((isRO and "Referinta activa: " or "Active reference: ")
+            .. string.format("%s -> %s (#%d)", jz.dateStr(c.ref_zi, c.ref_luna, c.ref_an), jz.uiName(c.ref_index, isRO), c.ref_index))
+        imgui.TextDisabled(isRO and "Daca serverul sare rotatia, seteaza aici o zi in care stii sigur jobul."
+                                 or "If the server's rotation shifts, set a day where you know the job for sure.")
+        imgui.SetNextItemWidth(150)
+        imgui.InputText((isRO and "Data" or "Date") .. "##jc_refd", jz.refData, ffi.sizeof(jz.refData))
+        imgui.SameLine()
+        imgui.SetNextItemWidth(260)
+        if imgui.BeginCombo("##jc_refj", string.format("#%d %s", jz.refIdx[0], jz.uiName(jz.refIdx[0], isRO))) then
+            for i = 1, #jz.jobs do
+                if imgui.Selectable(string.format("#%02d  %s##jc_sel%d", i, jz.uiName(i, isRO), i), jz.refIdx[0] == i) then jz.refIdx[0] = i end
+            end
+            imgui.EndCombo()
+        end
+        imgui.SameLine()
+        if jz.accentBtn(imgui.pre("save") .. (isRO and "Salveaza" or "Save") .. "##jc_save", true, 0, 0) then
+            local rz, rl, ra = jz.parse(ffi.string(jz.refData))
+            if rz then
+                c.ref_zi, c.ref_luna, c.ref_an, c.ref_index = rz, rl, ra, jz.refIdx[0]
+                inicfg.save(iniData, directIni)
+                sampAddChatMessage(string.format("{00FF00}[Job Clash]{FFFFFF} Referinta: %s -> {FFFF00}%s{FFFFFF} (#%d)",
+                    jz.dateStr(rz, rl, ra), jz.jobs[c.ref_index][1], c.ref_index), -1)
+            else
+                jz.errDate()
+            end
+        end
+        imgui.SameLine()
+        if imgui.Button(imgui.pre("undo") .. (isRO and "Implicit" or "Default") .. "##jc_def") then
+            c.ref_zi, c.ref_luna, c.ref_an, c.ref_index = 11, 12, 2026, 12
+            ffi.copy(jz.refData, "11.12.2026")
+            jz.refIdx[0] = 12
+            inicfg.save(iniData, directIni)
+        end
+
 
         HH_UI.h2Section("list", (isRO and "Joburi in rotatie (" or "Jobs in rotation (") .. #jz.jobs .. ")")
         local half = math.ceil(#jz.jobs / 2)
@@ -8470,7 +8963,7 @@ HH_UI.JOBSPEC = {
     {
         desc = {"Zilnic un job aleatoriu devine Clash Job. Fiecare cursa terminata aduce +1 punct in clasament.", "Every day a random job becomes the Clash Job. Each finished run gives +1 point on the leaderboard."},
         stats = {{"trophy", "Locul 1", "1st place", "$200.000", "$200.000"}, {"trophy", "Locul 2", "2nd place", "$100.000", "$100.000"}, {"trophy", "Locul 3", "3rd place", "$50.000", "$50.000"}, {"sync", "Resetare", "Reset", "00:00", "00:00"}},
-        facts = {{"Verifici clasamentul cu /jobclash. La egalitate castiga contul mai vechi (ID mai mic).", "Check the leaderboard with /jobclash. On a tie the older account (lower ID) wins."}, {"Nu pot fi alese: Hot de buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester, Pompier.", "Not eligible: Pocket Thief, Detective, Lawyer, Farmer, Bus Driver, Craftsman, Firefighter."}},
+        facts = {{"Verifici clasamentul cu /jobclash. La egalitate castiga contul mai vechi (ID mai mic).", "Check the leaderboard with /jobclash. On a tie the older account (lower ID) wins."}, {"Eligibile: Curier, Droguri, Hot de masini, Mecanic, Arme, Arheolog, Electrician, Cariera, Lemne, Miner, Gunoier, Pescar, Camionagiu, Chimist, Vanator, Pompier.", "Eligible: Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist, Electrician, Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Hunter, Firefighter."}, {"Nu pot fi alese: Hot de buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester.", "Not eligible: Pocket Thief, Detective, Lawyer, Farmer, Bus Driver, Craftsman."}},
     },
 }
 
@@ -9398,7 +9891,7 @@ HH_UI.upd = {
     cur     = (function()
         local ok, v = pcall(function() return thisScript().version end)
         v = ok and v and tostring(v):match("[%d%.]+") or nil
-        return v or "1.9"
+        return v or "2.0"
     end)(),
     urlVer  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/version.txt",
     urlLua  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/Helper-Help.lua",
@@ -14721,6 +15214,12 @@ end, function(player)
                 for _, cm in ipairs(HH_UI.jz.cmds) do DrawCmdCard(cm[1], cm[2], cm[3]) end
             end
 
+            -- Header JOB CLASH
+            if imgui.CollapsingHeader(imgui.pre("fist") .. "JOB CLASH##hdr_jc") then
+                imgui.Spacing()
+                for _, cm in ipairs(HH_UI.jc.cmds) do DrawCmdCard(cm[1], cm[2], cm[3]) end
+            end
+
             -- Header INFO CUTII & VEHICULE
             if imgui.CollapsingHeader(imgui.pre("box") .. ((iniData.settings.lang == 0) and u8("INFO CUTII & VEHICULE") or "CRATE & VEHICLE INFO")) then
                 imgui.Spacing()
@@ -14728,7 +15227,6 @@ end, function(player)
                 DrawCmdCard("/aninfernus / .infernus", "Informatii despre masina", "Car information")
                 imgui.Spacing()
             end
-            imgui.Spacing()
 
             -- Header APLICATII FACTIUNI
             if imgui.CollapsingHeader(imgui.pre("users") .. ((iniData.settings.lang == 0) and u8("APLICATII FACTIUNI") or "FACTION APPLICATIONS")) then
@@ -14739,7 +15237,6 @@ end, function(player)
                 DrawCmdCard("/anapplyf / .applyf", "Ghid aplicatii website", "Website application guide")
                 imgui.Spacing()
             end
-            imgui.Spacing()
 
             -- Header GENERAL & ECONOMIE
             if imgui.CollapsingHeader(imgui.pre("coins") .. ((iniData.settings.lang == 0) and u8("GENERAL & ECONOMIE") or "GENERAL & ECONOMY")) then
@@ -14750,7 +15247,6 @@ end, function(player)
                 DrawCmdCard("/angold / .gold", "Metode obtinere Gold", "Methods to get Gold")
                 DrawCmdCard("/cninfo / .info", "" .. HH_FA.greet(true, true) .. " Nu detinem aceasta informatie", "" .. HH_FA.greet(false, true) .. " We don't have this information")
             end
-            imgui.Spacing()
 
              -- Header COMENZI & GENERALE
             if imgui.CollapsingHeader(imgui.pre("terminal") .. ((iniData.settings.lang == 0) and u8("COMENZI GENERALE") or "GENERAL COMMANDS")) then
@@ -14778,11 +15274,14 @@ end, function(player)
                 imgui.BeginChild("JobDetailsDisplayArea", imgui.ImVec2(0, 0), true)
                     if selected_job == 0 then
                         if HH_UI.jz.banner(iniData.settings.lang == 0) then selected_job = HH_UI.jz.DAILY_PAGE end
+                        if HH_UI.jc.banner(iniData.settings.lang == 0) then selected_job = HH_UI.jc.CLASH_PAGE end
                         local tileGo = HH_UI.jobGrid(jobs_list, iniData.settings.lang == 0)
                         if tileGo then selected_job = tileGo end
                     else
                         -- Jobul Zilei: panoul live apare deasupra paginii "Daily Job"
                         if selected_job == HH_UI.jz.DAILY_PAGE then HH_UI.jz.render(iniData.settings.lang == 0) end
+                        -- Job Clash: panoul live apare deasupra paginii "Job Clash"
+                        if selected_job == HH_UI.jc.CLASH_PAGE then HH_UI.jc.render(iniData.settings.lang == 0) end
                         HH_UI.renderJobV3(selected_job, jobs_list[selected_job])
                     end
                 imgui.EndChild()
@@ -19275,7 +19774,6 @@ function main()
     -- [ HANDLER PENTRU HELPER DUTY ] --
 sampevents.onServerMessage = function(color, text)
     local cleanText = helperPointsStripColors(text)
-    pcall(HH_UI.jz.onMsg, cleanText)
     helperPointsHandleMessage(cleanText)
 
     -- --- ROMANA ---
@@ -19331,6 +19829,7 @@ end
     end)
 
     HH_UI.jz.registerCmds()
+    HH_UI.jc.registerCmds()
 
     -- [ COMANDA /hpmsg - ACTIVEAZA / DEZACTIVEAZA MESAJUL HELPERPOINTS DIN CHAT ] --
     sampRegisterChatCommand("hpmsg", function()
