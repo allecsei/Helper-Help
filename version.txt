@@ -1,3 +1,4 @@
-1.9
-Teme noi: 36 de teme cu gradient pe 3 nuante (Aurora, Neon, Calde, Minimal)
-Butoane si carduri de tema reparate, design modern
+2.0
+Job Clash: rotatie live, calendar si referinta (ca la Jobul Zilei), 16 joburi eligibile
+Comenzi noi: /anclash .clash, /anclashazi .clashazi, /annextclash .nextclash, .jobulclash
+Scoase sugestiile automate din chat (Jobul Zilei)
