@@ -1,7 +1,7 @@
-script_name("Helper Help v2.1")
+script_name("Helper Help v2.2")
 script_author("allecsei")
 script_description("Inspirat dupa Tupi & Madalin")
-script_version("2.1")
+script_version("2.2")
 
 local WANT_FONT = true  -- fa-solid-900.ttf in resource\fonts (false daca scriptul nu foloseste Font Awesome)
 local WANT_FA6  = true  -- fAwesome6.lua in lib (false daca scriptul nu il foloseste)
@@ -6298,6 +6298,42 @@ function HH_UI.grad3(dl, x0, y0, x1, y1, aL, aM, aR)
     if not ok then dl:AddRectFilled(V2(x0, y0), V2(x1, y1), M) end
 end
 
+-- gradient orizontal (c1 -> c2 -> c3) cu colturi rotunjite (felii verticale taiate dupa raza)
+function HH_UI.grad3Round(dl, x0, y0, x1, y1, aL, aM, aR, rad)
+    rad = math.max(0, math.min(rad or 0, (y1 - y0) * 0.5, (x1 - x0) * 0.5))
+    if rad < 1 then return HH_UI.grad3(dl, x0, y0, x1, y1, aL, aM, aR) end
+    local c1, c2, c3 = HH_UI.getShades()
+    aM = aM or aL; aR = aR or aM
+    local V2 = imgui_real.ImVec2
+    local w = x1 - x0
+    local step = 2
+    local x = x0
+    while x < x1 do
+        local xe = math.min(x + step, x1)
+        local cx = (x + xe) * 0.5
+        local t = (cx - x0) / w
+        local r, g, b, al
+        if t < 0.5 then
+            local k = t * 2
+            r, g, b = c1.x + (c2.x - c1.x) * k, c1.y + (c2.y - c1.y) * k, c1.z + (c2.z - c1.z) * k
+            al = aL + (aM - aL) * k
+        else
+            local k = (t - 0.5) * 2
+            r, g, b = c2.x + (c3.x - c2.x) * k, c2.y + (c3.y - c2.y) * k, c2.z + (c3.z - c2.z) * k
+            al = aM + (aR - aM) * k
+        end
+        -- cat taie coltul rotunjit din felia asta
+        local d = math.min(cx - x0, x1 - cx)
+        local ins = 0
+        if d < rad then
+            local q = rad - d
+            ins = rad - math.sqrt(math.max(0, rad * rad - q * q))
+        end
+        dl:AddRectFilled(V2(x, y0 + ins), V2(xe, y1 - ins), HH_UI.u32(r, g, b, al))
+        x = xe
+    end
+end
+
 -- bara verticala cu gradient: c1 (sus) -> c3 (jos)
 function HH_UI.gradV(dl, x0, y0, x1, y1, alpha)
     local c1, c2, c3 = HH_UI.getShades()
@@ -7258,8 +7294,10 @@ function HH_UI.v3Header(title, isRO)
     local x0, y0 = wp.x + pad.x, wp.y + pad.y
     local x1, y1 = wp.x + ww - pad.x, y0 + H
     dl:AddRectFilled(V2(x0, y0), V2(x1, y1), HH_UI.u32(a.x, a.y, a.z, 0.07), st.FrameRounding)
-    HH_UI.grad3(dl, x0 + 8, y0 + 2, x1 - 8, y1 - 2, 0.20, 0.10, 0.16)
-    HH_UI.grad3(dl, x0 + 8, y1 - 2, x1 - 8, y1, 1.0, 0.9, 1.0)
+    local hr = st.FrameRounding
+    HH_UI.grad3Round(dl, x0, y0, x1, y1, 0.20, 0.10, 0.16, hr)
+    local lr = math.max(8, hr)
+    HH_UI.grad3(dl, x0 + lr, y1 - 2, x1 - lr, y1, 1.0, 0.9, 1.0)
 
     -- logo: patrat cu iconita
     local s = H - 16
@@ -9922,7 +9960,7 @@ HH_UI.upd = {
     cur     = (function()
         local ok, v = pcall(function() return thisScript().version end)
         v = ok and v and tostring(v):match("[%d%.]+") or nil
-        return v or "2.1"
+        return v or "2.2"
     end)(),
     urlVer  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/version.txt",
     urlLua  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/Helper-Help.lua",
