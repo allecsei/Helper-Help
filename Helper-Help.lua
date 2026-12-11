@@ -1,7 +1,7 @@
-script_name("Helper Help v2.0")
+script_name("Helper Help v2.1")
 script_author("allecsei")
 script_description("Inspirat dupa Tupi & Madalin")
-script_version("2.0")
+script_version("2.1")
 
 local WANT_FONT = true  -- fa-solid-900.ttf in resource\fonts (false daca scriptul nu foloseste Font Awesome)
 local WANT_FA6  = true  -- fAwesome6.lua in lib (false daca scriptul nu il foloseste)
@@ -4704,13 +4704,23 @@ local function renderDailyJobDetails()
     imgui.EndChild()
     imgui.Spacing()
 
+    imgui.BeginChild("JZEligible", imgui.ImVec2(0, 120), true)
+        if iniData.settings.lang == 0 then
+            imgui.TextColored(imgui.ImVec4(0.3, 1, 0.3, 1), imgui.pre("list") .. "JOBURI ELIGIBILE (17):")
+            imgui.TextWrapped("Muncitor la Cariera, Taietor de Lemne, Miner, Gunoier, Pescar, Camionagiu, Chimist, Detectiv, Curier, Distribuitor de Droguri, Hot de masini, Mecanic, Distribuitor de Arme, Arheolog, Electrician, Vanator si Pompier.")
+        else
+            imgui.TextColored(imgui.ImVec4(0.3, 1, 0.3, 1), imgui.pre("list") .. "ELIGIBLE JOBS (17):")
+            imgui.TextWrapped("Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Detective, Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist, Electrician, Hunter and Firefighter.")
+        end
+    imgui.EndChild()
+    imgui.Spacing()
     imgui.BeginChild("JZExclusions", imgui.ImVec2(0, 120), true)
         if iniData.settings.lang == 0 then
             imgui.TextColored(imgui.ImVec4(1, 0.2, 0.2, 1), imgui.pre("warn") .. "RESTRICTII EXCLUSE:")
-            imgui.TextWrapped("Urmatoarele joburi NU pot fi selectate: Hot buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester.")
+            imgui.TextWrapped("Urmatoarele joburi NU pot fi selectate: Sofer de Autobuz, Fermier, Avocat, Hot de buzunare, Mester.")
         else
             imgui.TextColored(imgui.ImVec4(1, 0.2, 0.2, 1), imgui.pre("warn") .. "EXCLUDED RESTRICTIONS:")
-            imgui.TextWrapped("The following jobs CANNOT be selected: Pickpocket, Detective, Lawyer, Farmer, Bus Driver, Craftsman.")
+            imgui.TextWrapped("The following jobs CANNOT be selected: Bus Driver, Farmer, Lawyer, Pickpocket, Craftsman.")
         end
     imgui.EndChild()
 end
@@ -4765,21 +4775,21 @@ local function renderJobClashDetails()
      imgui.Spacing()
      imgui.BeginChild("ClashVehicles", imgui.ImVec2(0, 120), true)
         if iniData.settings.lang == 0 then
-            imgui.TextColored(imgui.ImVec4(0.3, 1, 0.3, 1), imgui.pre("list") .. "JOBURI ELIGIBILE (16):")
-            imgui.TextWrapped("Curier, Distribuitor de Droguri, Hot de masini, Mecanic, Distribuitor de Arme, Arheolog, Electrician, Muncitor la Cariera, Taietor de Lemne, Miner, Gunoier, Pescar, Camionagiu, Chimist, Vanator si Pompier.")
+            imgui.TextColored(imgui.ImVec4(0.3, 1, 0.3, 1), imgui.pre("list") .. "JOBURI ELIGIBILE (17):")
+            imgui.TextWrapped("Muncitor la Cariera, Taietor de Lemne, Miner, Gunoier, Pescar, Camionagiu, Chimist, Detectiv, Curier, Distribuitor de Droguri, Hot de masini, Mecanic, Distribuitor de Arme, Arheolog, Electrician, Vanator si Pompier.")
         else
-            imgui.TextColored(imgui.ImVec4(0.3, 1, 0.3, 1), imgui.pre("list") .. "ELIGIBLE JOBS (16):")
-            imgui.TextWrapped("Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist, Electrician, Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Hunter and Firefighter.")
+            imgui.TextColored(imgui.ImVec4(0.3, 1, 0.3, 1), imgui.pre("list") .. "ELIGIBLE JOBS (17):")
+            imgui.TextWrapped("Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Detective, Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist, Electrician, Hunter and Firefighter.")
         end
     imgui.EndChild()
     imgui.Spacing()
     imgui.BeginChild("ClashExclusions", imgui.ImVec2(0, 120), true)
         if iniData.settings.lang == 0 then
             imgui.TextColored(imgui.ImVec4(1, 0.2, 0.2, 1), imgui.pre("warn") .. "RESTRICTII EXCLUSE:")
-            imgui.TextWrapped("Urmatoarele joburi NU pot fi selectate: Hot buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester.")
+            imgui.TextWrapped("Urmatoarele joburi NU pot fi selectate: Sofer de Autobuz, Fermier, Avocat, Hot de buzunare, Mester.")
         else
             imgui.TextColored(imgui.ImVec4(1, 0.2, 0.2, 1), imgui.pre("warn") .. "EXCLUDED RESTRICTIONS:")
-            imgui.TextWrapped("The following jobs CANNOT be selected: Pickpocket, Detective, Lawyer, Farmer, Bus Driver, Craftsman.")
+            imgui.TextWrapped("The following jobs CANNOT be selected: Bus Driver, Farmer, Lawyer, Pickpocket, Craftsman.")
         end
     imgui.EndChild()
 end
@@ -7689,19 +7699,19 @@ end
 
 -- =====================================================================
 -- [ JOBUL ZILEI ] (integrat din "Jobul Zilei mimgui" v2.1)
--- Rotatie de 16 joburi pornind de la o data de referinta (salvata in ini).
+-- Rotatie de 17 joburi pornind de la o data de referinta (salvata in ini).
 -- Apare in tabul Jobs: banner pe grila + panou complet pe pagina "Daily Job".
 -- Comenzi: /andaily /.daily [data] | /anjobazi /.jobazi | /annextjob /.nextjob | /.jobulzilei [data]
 -- =====================================================================
 HH_UI.jz = {
     -- { nume RO (folosit pe /an), index in jobs_list (pentru iconita / pagina jobului) }
     jobs = {
-        { "Muncitor la Cariera", 1 },  { "Taietor de Lemne", 2 },     { "Miner", 3 },
-        { "Gunoier", 4 },              { "Pescar", 6 },               { "Camionagiu", 7 },
-        { "Chimist", 9 },              { "Curier", 11 },              { "Distribuitor de Droguri", 12 },
-        { "Distribuitor de Arme", 15 },{ "Mecanic", 14 },             { "Arheolog", 16 },
-        { "Electrician", 17 },         { "Hot de masini", 13 },       { "Vanator", 21 },
-        { "Pompier", 22 },
+        { "Muncitor la Cariera", 1 },  { "Taietor de Lemne", 2 },        { "Miner", 3 },
+        { "Gunoier", 4 },              { "Pescar", 6 },                   { "Camionagiu", 7 },
+        { "Chimist", 9 },              { "Detectiv", 10 },                { "Curier", 11 },
+        { "Distribuitor de Droguri", 12 }, { "Hot de masini", 13 },       { "Mecanic", 14 },
+        { "Distribuitor de Arme", 15 },{ "Arheolog", 16 },                { "Electrician", 17 },
+        { "Vanator", 21 },             { "Pompier", 22 },
     },
     DAILY_PAGE = 23,               -- "Daily Job" din jobs_list
     tab = 1,                       -- 1 Live, 2 Calendar, 3 Referinta
@@ -7716,10 +7726,21 @@ do
     local jz = HH_UI.jz
     if type(iniData.jobzi) ~= "table" then iniData.jobzi = {} end
     local c = iniData.jobzi
+    local aveaRef = (c.ref_index ~= nil)   -- referinta salvata de o versiune veche?
     c.ref_zi    = tonumber(c.ref_zi) or 11
     c.ref_luna  = tonumber(c.ref_luna) or 12
     c.ref_an    = tonumber(c.ref_an) or 2026
     c.ref_index = math.max(1, math.min(#jz.jobs, tonumber(c.ref_index) or 1))
+    -- migrare: rotatia a fost rearanjata dupa /jobs (pastreaza acelasi job la data de referinta)
+    if tonumber(c.ordine) ~= 2 then
+        if aveaRef then
+            local vechi = { "Muncitor la Cariera", "Taietor de Lemne", "Miner", "Gunoier", "Pescar", "Camionagiu", "Chimist", "Curier", "Distribuitor de Droguri", "Distribuitor de Arme", "Mecanic", "Arheolog", "Electrician", "Hot de masini", "Vanator", "Pompier", "Detectiv" }
+            local nume = vechi[c.ref_index]
+            c.ref_index = 1
+            for k, j in ipairs(jz.jobs) do if j[1] == nume then c.ref_index = k break end end
+        end
+        c.ordine = 2
+    end
     c.zile      = math.max(3, math.min(30, tonumber(c.zile) or 14))
     if c.sugestii == nil then c.sugestii = true end
     ffi.copy(jz.refData, string.format("%02d.%02d.%04d", c.ref_zi, c.ref_luna, c.ref_an))
@@ -7730,7 +7751,7 @@ function HH_UI.jz.ts(zi, luna, an)
     return os.time({ day = zi, month = luna, year = an, hour = 12, min = 0, sec = 0 })
 end
 
--- -> nume RO, index rotatie (1..16), diferenta zile fata de azi, index jobs_list
+-- -> nume RO, index rotatie (1..17), diferenta zile fata de azi, index jobs_list
 function HH_UI.jz.jobFor(zi, luna, an)
     local jz, c = HH_UI.jz, iniData.jobzi
     local diff = math.floor((jz.ts(zi, luna, an) - jz.ts(c.ref_zi, c.ref_luna, c.ref_an) + 3600) / 86400)
@@ -8168,27 +8189,26 @@ end
 
 -- =====================================================================
 -- [ JOB CLASH ] (acelasi sistem ca Jobul Zilei)
--- Rotatie de 16 joburi pornind de la o data de referinta (salvata in ini).
+-- Rotatie de 17 joburi pornind de la o data de referinta (salvata in ini).
 -- Apare in tabul Jobs: banner pe grila + panou complet pe pagina "Job Clash".
 -- Comenzi: /anclash /.clash [data] | /anclashazi /.clashazi | /annextclash /.nextclash | /.jobulclash [data]
 -- =====================================================================
 HH_UI.jc = {
     -- { nume RO (folosit pe /an), index in jobs_list (pentru iconita / pagina jobului) }
-    -- ordinea: Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist,
-    -- Electrician, Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Vanator, Pompier
+    -- ordinea din /jobs (doar joburile eligibile)
     jobs = {
-        { "Curier", 11 },              { "Distribuitor de Droguri", 12 }, { "Hot de masini", 13 },
-        { "Mecanic", 14 },             { "Distribuitor de Arme", 15 },    { "Arheolog", 16 },
-        { "Electrician", 17 },         { "Muncitor la Cariera", 1 },      { "Taietor de Lemne", 2 },
-        { "Miner", 3 },                { "Gunoier", 4 },                  { "Pescar", 6 },
-        { "Camionagiu", 7 },           { "Chimist", 9 },                  { "Vanator", 21 },
-        { "Pompier", 22 },
+        { "Muncitor la Cariera", 1 },  { "Taietor de Lemne", 2 },        { "Miner", 3 },
+        { "Gunoier", 4 },              { "Pescar", 6 },                   { "Camionagiu", 7 },
+        { "Chimist", 9 },              { "Detectiv", 10 },                { "Curier", 11 },
+        { "Distribuitor de Droguri", 12 }, { "Hot de masini", 13 },       { "Mecanic", 14 },
+        { "Distribuitor de Arme", 15 },{ "Arheolog", 16 },                { "Electrician", 17 },
+        { "Vanator", 21 },             { "Pompier", 22 },
     },
     CLASH_PAGE = 24,               -- "Job Clash" din jobs_list
     tab = 1,                       -- 1 Live, 2 Calendar, 3 Referinta
     inData  = imgui.new.char[64]("25"),
     refData = imgui.new.char[32](""),
-    refIdx  = imgui.new.int(12),
+    refIdx  = imgui.new.int(5),
     zile    = imgui.new.int(14),
     sugBuf  = imgui.new.bool(true),
     lastSug = 0,
@@ -8197,10 +8217,21 @@ do
     local jz = HH_UI.jc
     if type(iniData.jobclash) ~= "table" then iniData.jobclash = {} end
     local c = iniData.jobclash
+    local aveaRef = (c.ref_index ~= nil)   -- referinta salvata de o versiune veche?
     c.ref_zi    = tonumber(c.ref_zi) or 11
     c.ref_luna  = tonumber(c.ref_luna) or 12
     c.ref_an    = tonumber(c.ref_an) or 2026
-    c.ref_index = math.max(1, math.min(#jz.jobs, tonumber(c.ref_index) or 12))
+    c.ref_index = math.max(1, math.min(#jz.jobs, tonumber(c.ref_index) or 5))
+    -- migrare: rotatia a fost rearanjata dupa /jobs (pastreaza acelasi job la data de referinta)
+    if tonumber(c.ordine) ~= 2 then
+        if aveaRef then
+            local vechi = { "Curier", "Distribuitor de Droguri", "Hot de masini", "Mecanic", "Distribuitor de Arme", "Arheolog", "Electrician", "Muncitor la Cariera", "Taietor de Lemne", "Miner", "Gunoier", "Pescar", "Camionagiu", "Chimist", "Vanator", "Pompier", "Detectiv" }
+            local nume = vechi[c.ref_index]
+            c.ref_index = 5
+            for k, j in ipairs(jz.jobs) do if j[1] == nume then c.ref_index = k break end end
+        end
+        c.ordine = 2
+    end
     c.zile      = math.max(3, math.min(30, tonumber(c.zile) or 14))
     if c.sugestii == nil then c.sugestii = true end
     ffi.copy(jz.refData, string.format("%02d.%02d.%04d", c.ref_zi, c.ref_luna, c.ref_an))
@@ -8211,7 +8242,7 @@ function HH_UI.jc.ts(zi, luna, an)
     return os.time({ day = zi, month = luna, year = an, hour = 12, min = 0, sec = 0 })
 end
 
--- -> nume RO, index rotatie (1..16), diferenta zile fata de azi, index jobs_list
+-- -> nume RO, index rotatie (1..17), diferenta zile fata de azi, index jobs_list
 function HH_UI.jc.jobFor(zi, luna, an)
     local jz, c = HH_UI.jc, iniData.jobclash
     local diff = math.floor((jz.ts(zi, luna, an) - jz.ts(c.ref_zi, c.ref_luna, c.ref_an) + 3600) / 86400)
@@ -8625,9 +8656,9 @@ function HH_UI.jc.render(isRO)
         end
         imgui.SameLine()
         if imgui.Button(imgui.pre("undo") .. (isRO and "Implicit" or "Default") .. "##jc_def") then
-            c.ref_zi, c.ref_luna, c.ref_an, c.ref_index = 11, 12, 2026, 12
+            c.ref_zi, c.ref_luna, c.ref_an, c.ref_index = 11, 12, 2026, 5
             ffi.copy(jz.refData, "11.12.2026")
-            jz.refIdx[0] = 12
+            jz.refIdx[0] = 5
             inicfg.save(iniData, directIni)
         end
 
@@ -8958,12 +8989,12 @@ HH_UI.JOBSPEC = {
     {
         desc = {"In fiecare zi un job primeste castigurile cash dublate, timp de 24 de ore.", "Every day one job gets double cash earnings for 24 hours."},
         stats = {{"coins", "Bonus", "Bonus", "x2 cash", "x2 cash"}, {"clock", "Durata", "Duration", "24 h", "24 h"}, {"sync", "Resetare", "Reset", "00:00", "00:00"}, {"star", "Cu Premium", "With Premium", "+50%", "+50%"}},
-        facts = {{"Calcul: plata de baza x 2, apoi +50% cu Premium, plus restul bonusurilor (Maraton, Gold, evenimente).", "Formula: base pay x 2, then +50% with Premium, plus other bonuses (Marathon, Gold, events)."}, {"Nu pot fi alese: Hot de buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester.", "Not eligible: Pocket Thief, Detective, Lawyer, Farmer, Bus Driver, Craftsman."}},
+        facts = {{"Calcul: plata de baza x 2, apoi +50% cu Premium, plus restul bonusurilor (Maraton, Gold, evenimente).", "Formula: base pay x 2, then +50% with Premium, plus other bonuses (Marathon, Gold, events)."}, {"Eligibile: Cariera, Lemne, Miner, Gunoier, Pescar, Camionagiu, Chimist, Detectiv, Curier, Droguri, Hot de masini, Mecanic, Arme, Arheolog, Electrician, Vanator, Pompier.", "Eligible: Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Detective, Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist, Electrician, Hunter, Firefighter."}, {"Nu pot fi alese: Sofer de Autobuz, Fermier, Avocat, Hot de buzunare, Mester.", "Not eligible: Bus Driver, Farmer, Lawyer, Pocket Thief, Craftsman."}},
     },
     {
         desc = {"Zilnic un job aleatoriu devine Clash Job. Fiecare cursa terminata aduce +1 punct in clasament.", "Every day a random job becomes the Clash Job. Each finished run gives +1 point on the leaderboard."},
         stats = {{"trophy", "Locul 1", "1st place", "$200.000", "$200.000"}, {"trophy", "Locul 2", "2nd place", "$100.000", "$100.000"}, {"trophy", "Locul 3", "3rd place", "$50.000", "$50.000"}, {"sync", "Resetare", "Reset", "00:00", "00:00"}},
-        facts = {{"Verifici clasamentul cu /jobclash. La egalitate castiga contul mai vechi (ID mai mic).", "Check the leaderboard with /jobclash. On a tie the older account (lower ID) wins."}, {"Eligibile: Curier, Droguri, Hot de masini, Mecanic, Arme, Arheolog, Electrician, Cariera, Lemne, Miner, Gunoier, Pescar, Camionagiu, Chimist, Vanator, Pompier.", "Eligible: Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist, Electrician, Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Hunter, Firefighter."}, {"Nu pot fi alese: Hot de buzunare, Detectiv, Avocat, Fermier, Autobuz, Mester.", "Not eligible: Pocket Thief, Detective, Lawyer, Farmer, Bus Driver, Craftsman."}},
+        facts = {{"Verifici clasamentul cu /jobclash. La egalitate castiga contul mai vechi (ID mai mic).", "Check the leaderboard with /jobclash. On a tie the older account (lower ID) wins."}, {"Eligibile: Cariera, Lemne, Miner, Gunoier, Pescar, Camionagiu, Chimist, Detectiv, Curier, Droguri, Hot de masini, Mecanic, Arme, Arheolog, Electrician, Vanator, Pompier.", "Eligible: Quarry Worker, Lumberjack, Miner, Garbage Man, Fisherman, Trucker, Chemist, Detective, Transporter, Drugs Dealer, Car Jacker, Car Mechanic, Arms Dealer, Archeologist, Electrician, Hunter, Firefighter."}, {"Nu pot fi alese: Sofer de Autobuz, Fermier, Avocat, Hot de buzunare, Mester.", "Not eligible: Bus Driver, Farmer, Lawyer, Pocket Thief, Craftsman."}},
     },
 }
 
@@ -9891,7 +9922,7 @@ HH_UI.upd = {
     cur     = (function()
         local ok, v = pcall(function() return thisScript().version end)
         v = ok and v and tostring(v):match("[%d%.]+") or nil
-        return v or "2.0"
+        return v or "2.1"
     end)(),
     urlVer  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/version.txt",
     urlLua  = "https://raw.githubusercontent.com/allecsei/Helper-Help/main/Helper-Help.lua",
