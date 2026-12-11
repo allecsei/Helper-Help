@@ -1,4 +1,2 @@
-2.1
-Job Clash si Jobul Zilei: Detectiv adaugat (17 joburi)
-Rotatiile si listele de joburi eligibile aranjate in ordinea din /jobs
-Referinta salvata se muta automat pe noua pozitie
+2.2
+Header reparat: colturile nu mai apar taiate
